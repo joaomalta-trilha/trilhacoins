@@ -3702,8 +3702,11 @@ th[aria-sort="descending"] .ordenar {
 .oportunidades-ranking {
   margin-bottom: 40px;
 }
-.rrow.compacta {
-  grid-template-columns: 44px minmax(160px, 1.2fr) 150px minmax(0, 2.4fr);
+/* até 1100px vale o arranjo de celular do .rrow (chips na linha de baixo) */
+@media (min-width: 1101px) {
+  .rrow.compacta {
+    grid-template-columns: 44px minmax(160px, 1.2fr) 150px minmax(0, 2.4fr);
+  }
 }
 .oportunidades-grupo + .oportunidades-grupo {
   margin-top: 32px;
@@ -3714,6 +3717,90 @@ th[aria-sort="descending"] .ordenar {
   gap: 10px;
   margin-bottom: 12px;
   font: 500 15px/1.3 var(--fonte);
+}
+/* Linha da oportunidade: o painel escuro é o li; o link ocupa a linha e a
+   lixeira (para quem cuida do cliente) fica no fim. Apagar confirma na
+   própria linha e só tira do Hub. */
+.oportunidade-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border-radius: 20px;
+  background: var(--dark-2);
+  transition:
+    background 0.2s,
+    transform 0.3s var(--ease);
+}
+.oportunidade-item:has(> .para-fazer-item:hover) {
+  background: var(--dark-3);
+  transform: translateY(-2px);
+}
+.oportunidade-item > .para-fazer-item {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+}
+.oportunidade-item > .para-fazer-item:hover {
+  background: transparent;
+  transform: none;
+}
+.oportunidade-apagar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--ctl);
+  height: var(--ctl);
+  margin-right: 10px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dark-muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+.oportunidade-apagar:hover {
+  background: #2e2e2b;
+  color: #fff;
+}
+.oportunidade-apagar svg {
+  width: 16px;
+  height: 16px;
+}
+.oportunidade-item.confirmando {
+  background: var(--dark-3);
+}
+.oportunidade-confirma {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  /* o texto alinha com o das outras linhas (20 + ponto 12 + 16) */
+  padding: 16px 20px 16px 48px;
+  border-radius: 20px;
+}
+.oportunidade-confirma-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.oportunidade-erro {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 20px 16px 48px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #ff9a80;
+}
+@media (max-width: 640px) {
+  .oportunidade-confirma,
+  .oportunidade-erro {
+    padding-left: 20px;
+  }
 }
 @media (max-width: 899px) {
   .oportunidade-grade {

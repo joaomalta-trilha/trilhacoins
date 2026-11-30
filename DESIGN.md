@@ -353,6 +353,8 @@ A 36px circle with a 1px Hairline stroke holding a 15px outline icon (lucide, st
 ### Dark Band
 A Night section with 32px top corners and the paper notch, 56px top padding. Inside: Night Panels (22px radius, hover lifts to the lighter panel tone and 2px), ranked rows (20px radius, position number in Slim 26px, first place in orange, a big score, a meter and chips), and the weekly routine calendar (five Night weekday cards; today has a warm brown gradient, an inset rim and an orange-tinted "hoje" tag).
 
+- **Row with a second action** (opportunities on Oportunidades): the row opens the ClickUp task; a 40px ghost trash button at its end, shown only to whoever looks after the client, removes it from the Hub. Removal confirms inside the row on the lighter panel tone (the question in white, a danger pill "Sim, apagar" and a secondary "Cancelar"), never in a modal; Escape cancels and focus returns to the trash button.
+
 ### Chips
 - **Style:** 11.5px Slim on Mist, full pill, 5px 10px.
 - **State:** tinted ok / wait / alert pairs; a solid ink variant; an outline variant. On the band chips switch to translucent fills with lightened text.

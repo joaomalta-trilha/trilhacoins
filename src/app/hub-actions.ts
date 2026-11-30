@@ -8,8 +8,8 @@ import { COOKIE_MODO, COOKIE_VER_COMO, type Modo, paginaInicial } from "@/lib/hu
 import { aplicarRespostas, statusDoCadastro, validarRespostas } from "@/lib/hub/formulario-dossie";
 import { pontosDosCriterios, validarNotasCriterios } from "@/lib/hub/exigencia";
 import { obterSessao } from "@/lib/auth/sessao";
-import { TAG_OPORTUNIDADES, TAG_REUNIOES, criarOportunidadeNoClickUp } from "@/lib/data/clickup";
-import { podeRegistrar, validarOportunidade } from "@/lib/hub/oportunidades";
+import { TAG_OPORTUNIDADES, TAG_REUNIOES, buscarOportunidades, criarOportunidadeNoClickUp } from "@/lib/data/clickup";
+import { podeOcultar, podeRegistrar, validarOportunidade, vincularOportunidades } from "@/lib/hub/oportunidades";
 
 // Server Actions do Hub. São endpoints públicos: validam a forma do que
 // chega e devolvem { ok } previsível; quem decide se a pessoa PODE é o
@@ -123,6 +123,34 @@ export async function registrarOportunidadeAction(
     return { ok: true, nome: criada.nome, url: criada.url, semVinculo: !cliente.clickupClienteOpcao };
   } catch (e) {
     return paraResultado(e) as { ok: false; erro: string };
+  }
+}
+
+const RE_TAREFA = /^[a-z0-9]{4,32}$/i;
+
+/**
+ * Apaga a oportunidade do Hub; a tarefa continua no ClickUp. Confere na
+ * lista do comercial que a tarefa existe e é de um cliente de quem pede;
+ * ao gravar, o RLS confere a carteira de novo.
+ */
+export async function ocultarOportunidadeAction(tarefaId: unknown): Promise<Resultado> {
+  try {
+    const sessao = await obterSessao();
+    if (!sessao) throw new Error("Sua sessão acabou. Entre no Hub de novo.");
+    if (typeof tarefaId !== "string" || !RE_TAREFA.test(tarefaId)) throw new Error("Oportunidade inválida.");
+    const leitura = await buscarOportunidades();
+    if (!leitura.ok) throw new Error("O ClickUp não respondeu agora. Tente de novo em alguns minutos.");
+    const oportunidade = leitura.oportunidades.find((o) => o.id === tarefaId);
+    if (!oportunidade) throw new Error("Esta oportunidade não está mais na lista do comercial. Atualize a página.");
+    const [linha] = vincularOportunidades([oportunidade], await hub.listarClientes());
+    const cliente = linha?.clientes.find((c) => podeOcultar(sessao, [c]));
+    if (!cliente) throw new Error("Você apaga só as oportunidades dos clientes da sua carteira.");
+    await hub.ocultarOportunidade(tarefaId, cliente.id);
+    revalidatePath("/oportunidades");
+    revalidatePath("/inicio");
+    return { ok: true };
+  } catch (e) {
+    return paraResultado(e);
   }
 }
 

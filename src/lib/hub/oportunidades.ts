@@ -114,18 +114,38 @@ export interface ClienteDaOportunidade {
 }
 
 /**
- * Quem registra oportunidade para o cliente. O ClickUp não tem RLS, então
- * a trava é esta, a mesma de quem edita o cliente no banco:
+ * Quem cuida do cliente, a mesma regra de quem edita o cliente no banco:
  * - diretoria: qualquer cliente;
  * - coordenação: os clientes dela (clientes.coordenacao_id);
  * - assessor: só a própria carteira.
- * Cliente que saiu não recebe oportunidade de upsell.
  */
-export function podeRegistrar(quem: QuemRegistra, cliente: ClienteDaOportunidade): boolean {
-  if (cliente.status === "saiu") return false;
+function cuidaDoCliente(quem: QuemRegistra, cliente: ClienteDaOportunidade): boolean {
   if (quem.papel === "diretoria") return true;
   if (quem.papel === "coordenacao") return cliente.coordenacaoId === undefined || cliente.coordenacaoId === quem.id;
   return cliente.assessorId !== null && cliente.assessorId === quem.assessorId;
+}
+
+/**
+ * Quem registra oportunidade para o cliente. O ClickUp não tem RLS, então
+ * a trava é esta: quem cuida do cliente. Cliente que saiu não recebe
+ * oportunidade de upsell.
+ */
+export function podeRegistrar(quem: QuemRegistra, cliente: ClienteDaOportunidade): boolean {
+  return cliente.status !== "saiu" && cuidaDoCliente(quem, cliente);
+}
+
+/**
+ * Quem apaga a oportunidade do Hub (no ClickUp ela continua): quem cuida de
+ * algum dos clientes dela, mesmo de cliente que saiu (apagar é limpeza).
+ * O banco confere a mesma regra em pode_ocultar_oportunidade (migration 0012).
+ */
+export function podeOcultar(quem: QuemRegistra, clientes: readonly ClienteDaOportunidade[]): boolean {
+  return clientes.some((c) => cuidaDoCliente(quem, c));
+}
+
+/** Tira as oportunidades apagadas do Hub; no ClickUp elas continuam. */
+export function semOcultas<T extends { id: string }>(ops: readonly T[], ocultas: ReadonlySet<string>): T[] {
+  return ops.filter((o) => !ocultas.has(o.id));
 }
 
 // ---------------------------------------------------------------

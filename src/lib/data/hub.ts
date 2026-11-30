@@ -464,6 +464,31 @@ export const listarOpcoesClickUp = cache(async (): Promise<OpcaoClickUpRow[]> =>
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 });
 
+// ---------------------------------------------------------------
+// oportunidades de upsell apagadas do Hub (no ClickUp continuam)
+// ---------------------------------------------------------------
+
+/**
+ * IDs das tarefas do ClickUp que o Hub não mostra mais. Antes da migration
+ * 0012 a tabela não existe e nada foi apagado: devolve vazio, para as telas
+ * seguirem de pé. São poucas linhas (bem abaixo do teto de 1000 por leitura).
+ */
+export const listarOportunidadesOcultas = cache(async (): Promise<Set<string>> => {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("oportunidades_ocultas").select("tarefa_id");
+  if (error && faltaMigracao(error)) return new Set();
+  lancarSeErro(error);
+  return new Set(((data ?? []) as { tarefa_id: string }[]).map((r) => r.tarefa_id));
+});
+
+/** Apaga a oportunidade do Hub. O RLS confere que a pessoa cuida do cliente. */
+export async function ocultarOportunidade(tarefaId: string, clienteId: string): Promise<void> {
+  const supabase = await createClient();
+  const { error } = await supabase.from("oportunidades_ocultas").insert({ tarefa_id: tarefaId, cliente_id: clienteId });
+  if (error?.code === "23505") return; // já estava apagada
+  lancarSeErro(error);
+}
+
 /**
  * Quem coordena cada assessor (nomes). A coordenação de um cliente é a
  * do assessor dele (briefing do Hub §7). A diretoria vê todos os vínculos;

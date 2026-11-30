@@ -1,7 +1,12 @@
 import { redirect } from "next/navigation";
-import { ExternalLink } from "lucide-react";
 import { obterContexto } from "@/lib/hub/contexto";
-import { type ClienteRow, MigracaoPendenteError, diretorioAssessores, listarClientes } from "@/lib/data/hub";
+import {
+  type ClienteRow,
+  MigracaoPendenteError,
+  diretorioAssessores,
+  listarClientes,
+  listarOportunidadesOcultas,
+} from "@/lib/data/hub";
 import { type LeituraOportunidades, buscarOportunidades } from "@/lib/data/clickup";
 import { mesDe, nomeDoMes } from "@/lib/hub/reunioes";
 import {
@@ -9,16 +14,19 @@ import {
   type LinhaOportunidade,
   ROTULO_ANDAMENTO,
   andamentoDe,
+  podeOcultar,
   podeRegistrar,
   porAssessor,
   resumirOportunidades,
   rotuloDaCategoria,
   rotuloDoStatus,
+  semOcultas,
   vincularOportunidades,
 } from "@/lib/hub/oportunidades";
 import { AvisoMigracao, Cena, Chip, Faixa, PaginaTopo } from "@/components/hub/basicos";
 import { SeletorVerComo } from "@/components/hub/ver-como";
 import { NovaOportunidade } from "@/components/hub/nova-oportunidade";
+import { ItemOportunidade } from "@/components/hub/item-oportunidade";
 
 export const metadata = { title: "Oportunidades" };
 
@@ -56,11 +64,12 @@ export default async function OportunidadesPage({ searchParams }: { searchParams
     if (!(e instanceof MigracaoPendenteError)) throw e;
     migracaoPendente = true;
   }
-  const [nomes, leitura] = await Promise.all([
+  const [nomes, leitura, ocultas] = await Promise.all([
     diretorioAssessores()
       .then((l) => new Map(l.map((a) => [a.id, a.nome])))
       .catch(() => new Map<string, string>()),
     buscarOportunidades(),
+    listarOportunidadesOcultas().catch(() => new Set<string>()),
   ]);
 
   const daTela = gestao ? visiveis : visiveis.filter((c) => alvo && c.assessorId === alvo.id);
@@ -71,7 +80,8 @@ export default async function OportunidadesPage({ searchParams }: { searchParams
 
   const mes = mesDe(new Date());
   const nomeMes = nomeDoMes(mes).replace(/ de \d{4}$/, "");
-  const linhas = leitura.ok ? vincularOportunidades(leitura.oportunidades, daTela) : [];
+  // as apagadas do Hub saem da lista e de todas as contas (no ClickUp continuam)
+  const linhas = leitura.ok ? vincularOportunidades(semOcultas(leitura.oportunidades, ocultas), daTela) : [];
   const resumo = resumirOportunidades(
     linhas.map((l) => l.oportunidade),
     mes
@@ -171,7 +181,9 @@ export default async function OportunidadesPage({ searchParams }: { searchParams
       <Faixa rotulo="Oportunidades registradas">
         <div className="faixa-bloco">
           <div className="secao-cab">
-            <h2>{gestao ? "Oportunidades da operação" : "Oportunidades da carteira"}</h2>
+            <h2 id="t-registradas" tabIndex={-1}>
+              {gestao ? "Oportunidades da operação" : "Oportunidades da carteira"}
+            </h2>
             {leitura.ok && linhas.length > 0 && (
               <span className="cnt">
                 <b>{resumo.total}</b>
@@ -224,23 +236,22 @@ export default async function OportunidadesPage({ searchParams }: { searchParams
                       {doGrupo.map((l) => {
                         const o = l.oportunidade;
                         return (
-                          <li key={o.id}>
-                            <a href={o.url} target="_blank" rel="noreferrer" className={`para-fazer-item ${TOM[a]}`}>
-                              <i className="para-fazer-ponto" aria-hidden="true" />
-                              <span className="para-fazer-texto">
-                                <b>
-                                  {l.clientes.map((c) => c.nome).join(" · ")} · {rotuloDaCategoria(o.categoria)}
-                                </b>
-                                <small>
-                                  {rotuloDoStatus(o.status.status)}
-                                  {o.criadaEm ? ` · registrada em ${DATA_CURTA.format(o.criadaEm)}` : ""}
-                                  {gestao ? ` · ${assessorDa(l)}` : ""}
-                                </small>
-                              </span>
-                              <ExternalLink strokeWidth={1.6} aria-hidden="true" />
-                              <span className="sr-only">(abre no ClickUp)</span>
-                            </a>
-                          </li>
+                          <ItemOportunidade
+                            key={o.id}
+                            id={o.id}
+                            url={o.url}
+                            tom={TOM[a]}
+                            titulo={`${l.clientes.map((c) => c.nome).join(" · ")} · ${rotuloDaCategoria(o.categoria)}`}
+                            detalhe={[
+                              rotuloDoStatus(o.status.status),
+                              o.criadaEm ? `registrada em ${DATA_CURTA.format(o.criadaEm)}` : null,
+                              gestao ? assessorDa(l) : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                            podeApagar={podeOcultar(quem, l.clientes)}
+                            focoAposApagar="t-registradas"
+                          />
                         );
                       })}
                     </ul>

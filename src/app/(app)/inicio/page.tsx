@@ -12,11 +12,17 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { obterContexto } from "@/lib/hub/contexto";
-import { MigracaoPendenteError, type ClienteRow, listarClientes, obterDossiesDe } from "@/lib/data/hub";
+import {
+  MigracaoPendenteError,
+  type ClienteRow,
+  listarClientes,
+  listarOportunidadesOcultas,
+  obterDossiesDe,
+} from "@/lib/data/hub";
 import { obterPainelAssessor } from "@/lib/data/repo";
 import { buscarOportunidades, buscarReunioes } from "@/lib/data/clickup";
 import { resumirCarteira } from "@/lib/hub/exigencia";
-import { resumirOportunidades, vincularOportunidades } from "@/lib/hub/oportunidades";
+import { resumirOportunidades, semOcultas, vincularOportunidades } from "@/lib/hub/oportunidades";
 import { paraFazerDoAssessor } from "@/lib/hub/inicio";
 import {
   contarClientesComReuniao,
@@ -120,11 +126,14 @@ export default async function InicioPage() {
   }
   const clientes = visiveis.filter((c) => alvo && c.assessorId === alvo.id && c.status !== "saiu");
 
-  const [painel, dossies, leitura, oportunidades] = await Promise.all([
+  const [painel, dossies, leitura, oportunidades, ocultas] = await Promise.all([
     alvo ? obterPainelAssessor(alvo.id).catch(() => undefined) : Promise.resolve(undefined),
     migracaoPendente ? Promise.resolve(new Map<string, string>()) : obterDossiesDe(clientes.map((c) => c.id)),
     alvo && !migracaoPendente ? buscarReunioes(agora) : Promise.resolve(null),
     alvo && !migracaoPendente ? buscarOportunidades() : Promise.resolve(null),
+    alvo && !migracaoPendente
+      ? listarOportunidadesOcultas().catch(() => new Set<string>())
+      : Promise.resolve(new Set<string>()),
   ]);
 
   const resumo = resumirCarteira(clientes.map((c) => c.exigenciaPts), alvo?.nivel);
@@ -152,7 +161,7 @@ export default async function InicioPage() {
   const pctReunioes = conta.clientes ? Math.round((conta.comReuniao / conta.clientes) * 100) : 0;
   const upsell = oportunidades?.ok
     ? resumirOportunidades(
-        vincularOportunidades(oportunidades.oportunidades, clientes).map((l) => l.oportunidade),
+        vincularOportunidades(semOcultas(oportunidades.oportunidades, ocultas), clientes).map((l) => l.oportunidade),
         mes
       )
     : null;

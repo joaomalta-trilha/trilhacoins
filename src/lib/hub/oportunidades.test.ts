@@ -14,10 +14,12 @@ import {
   nomeDaTarefa,
   opcaoDoAssessor,
   opcaoDoServico,
+  podeOcultar,
   podeRegistrar,
   porAssessor,
   resumirOportunidades,
   rotuloDoStatus,
+  semOcultas,
   validarOportunidade,
   vincularOportunidades,
 } from "./oportunidades";
@@ -176,6 +178,28 @@ describe("formulário e permissão", () => {
   it("cliente que saiu não recebe oportunidade; pausado recebe", () => {
     expect(podeRegistrar({ papel: "diretoria", id: ID(80), assessorId: null }, { ...cliente, status: "saiu" })).toBe(false);
     expect(podeRegistrar({ papel: "assessor", id: ID(70), assessorId: ID(50) }, { ...cliente, status: "pausado" })).toBe(true);
+  });
+
+  it("apaga do Hub quem cuida de algum dos clientes da oportunidade, mesmo de cliente que saiu", () => {
+    const outro = { assessorId: ID(51), coordenacaoId: ID(61), status: "ativo" };
+    expect(podeOcultar({ papel: "assessor", id: ID(70), assessorId: ID(50) }, [cliente])).toBe(true);
+    expect(podeOcultar({ papel: "assessor", id: ID(70), assessorId: ID(50) }, [{ ...cliente, status: "saiu" }])).toBe(true);
+    expect(podeOcultar({ papel: "assessor", id: ID(70), assessorId: ID(51) }, [cliente])).toBe(false);
+    expect(podeOcultar({ papel: "assessor", id: ID(70), assessorId: ID(51) }, [cliente, outro])).toBe(true);
+    expect(podeOcultar({ papel: "coordenacao", id: ID(60), assessorId: null }, [cliente])).toBe(true);
+    expect(podeOcultar({ papel: "coordenacao", id: ID(61), assessorId: null }, [cliente])).toBe(false);
+    expect(podeOcultar({ papel: "diretoria", id: ID(80), assessorId: null }, [outro])).toBe(true);
+    expect(podeOcultar({ papel: "diretoria", id: ID(80), assessorId: null }, [])).toBe(false);
+  });
+});
+
+describe("apagadas do Hub", () => {
+  it("somem da lista e das contas; as outras ficam na mesma ordem", () => {
+    const ops = [{ id: "a1", criadaEm: 3 }, { id: "b2", criadaEm: 2 }, { id: "c3", criadaEm: 1 }];
+    expect(semOcultas(ops, new Set(["b2"])).map((o) => o.id)).toEqual(["a1", "c3"]);
+    expect(semOcultas(ops, new Set())).toEqual(ops);
+    expect(semOcultas(ops, new Set(["zz"]))).toHaveLength(3);
+    expect(ops).toHaveLength(3);
   });
 });
 
