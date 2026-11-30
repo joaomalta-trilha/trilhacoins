@@ -2691,6 +2691,13 @@ label.check {
   }
 }
 @media (max-width: 1000px) {
+  /* sete seções na gestão: cabem numa linha até a doca assumir (900px) */
+  .barra .pills {
+    gap: 6px;
+  }
+  .barra .pill {
+    padding: 0 12px;
+  }
   .heroi,
   .heroi.meio-a-meio {
     grid-template-columns: minmax(0, 1fr);
@@ -3531,6 +3538,197 @@ th[aria-sort="descending"] .ordenar {
   flex-basis: 100%;
   margin-top: 0;
 }
+
+/* ---------- Oportunidades de upsell ---------- */
+.oportunidade-grade {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.oportunidade-form {
+  display: grid;
+  gap: 22px;
+  padding: 24px 26px 26px;
+}
+.oportunidade-campo {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.oportunidade-campo > legend,
+.oportunidade-campo > span {
+  padding: 0;
+  margin-bottom: 8px;
+  font: 500 12.5px/1.3 var(--fonte);
+  color: var(--ink-2);
+}
+.oportunidade-campo > span {
+  margin-bottom: 0;
+}
+.oportunidade-campo small {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.oportunidade-campo textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+.pill-escolha {
+  gap: 8px;
+  cursor: pointer;
+  transition:
+    background 0.2s var(--ease),
+    border-color 0.2s var(--ease),
+    color 0.2s var(--ease),
+    transform 0.2s var(--ease);
+}
+.pill-escolha:has(input:checked) {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.pill-escolha:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.oportunidade-sobre {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.oportunidade-rodape {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.oportunidade-rodape .erro-inline {
+  flex: 1 1 240px;
+  margin-top: 0;
+}
+.oportunidade-enviada {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 26px 26px 28px;
+}
+.oportunidade-ok {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+}
+.oportunidade-ok svg {
+  width: 17px;
+  height: 17px;
+}
+.oportunidade-enviada h3 {
+  margin-top: 6px;
+  font: 400 26px/1.1 var(--fonte);
+  letter-spacing: -0.01em;
+  outline: none;
+}
+.oportunidade-enviada p {
+  max-width: 56ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.oportunidade-enviada b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.oportunidade-nota {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--wait-bg);
+  color: var(--wait-ink) !important;
+}
+.oportunidade-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.oportunidade-como {
+  gap: 14px;
+  background: rgba(255, 255, 255, 0.55);
+}
+.oportunidade-como h3 {
+  font: 500 14px/1.3 var(--fonte);
+}
+.passos {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: passo;
+}
+.passos li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  counter-increment: passo;
+}
+.passos li::before {
+  content: counter(passo);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font: 400 13px/1 var(--fonte);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.passos b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.oportunidades-ranking {
+  margin-bottom: 40px;
+}
+.rrow.compacta {
+  grid-template-columns: 44px minmax(160px, 1.2fr) 150px minmax(0, 2.4fr);
+}
+.oportunidades-grupo + .oportunidades-grupo {
+  margin-top: 32px;
+}
+.oportunidades-grupo h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 12px;
+  font: 500 15px/1.3 var(--fonte);
+}
+@media (max-width: 899px) {
+  .oportunidade-grade {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .oportunidade-form,
+  .oportunidade-enviada {
+    padding: 20px 18px 22px;
+  }
+  .oportunidade-rodape .btn {
+    width: 100%;
+  }
+}
 .nota-detalhe {
   display: block;
   margin: 5px 0 0 14px;
@@ -4192,13 +4390,21 @@ table.tabela-reunioes.agrupada {
 .grade6 .card > [class^="sit-"] {
   margin-top: 12px;
 }
-.indicador-em-breve {
-  border: 1.5px dashed rgba(20, 20, 20, 0.16);
-  background: rgba(255, 255, 255, 0.45);
+/* oportunidades de upsell: o cartão ocupa duas colunas e convida a registrar */
+.grade6 .card-dupla {
+  grid-column: span 2;
 }
-.indicador-em-breve .card-t,
-.indicador-em-breve .ic {
-  color: var(--ink-2);
+.card-convite {
+  max-width: 38ch;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  text-align: right;
+}
+@media (max-width: 640px) {
+  .card-convite {
+    display: none;
+  }
 }
 .em-breve-rotulo {
   font-size: 12.5px;

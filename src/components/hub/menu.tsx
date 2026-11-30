@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   ListTodo,
   type LucideIcon,
+  TrendingUp,
   UserCog,
 } from "lucide-react";
 import { type IconeNav, type ItemNav, itemAtivo } from "@/lib/hub/navegacao";
@@ -29,6 +30,7 @@ const ICONES: Record<IconeNav, LucideIcon> = {
   assessoria: Briefcase,
   usuarios: UserCog,
   saude: HeartPulse,
+  oportunidades: TrendingUp,
 };
 
 /** Nome curto para a doca do celular, onde cada item tem ~70px. */

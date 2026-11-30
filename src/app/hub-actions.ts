@@ -8,7 +8,8 @@ import { COOKIE_MODO, COOKIE_VER_COMO, type Modo, paginaInicial } from "@/lib/hu
 import { aplicarRespostas, statusDoCadastro, validarRespostas } from "@/lib/hub/formulario-dossie";
 import { pontosDosCriterios, validarNotasCriterios } from "@/lib/hub/exigencia";
 import { obterSessao } from "@/lib/auth/sessao";
-import { TAG_REUNIOES } from "@/lib/data/clickup";
+import { TAG_OPORTUNIDADES, TAG_REUNIOES, criarOportunidadeNoClickUp } from "@/lib/data/clickup";
+import { podeRegistrar, validarOportunidade } from "@/lib/hub/oportunidades";
 
 // Server Actions do Hub. São endpoints públicos: validam a forma do que
 // chega e devolvem { ok } previsível; quem decide se a pessoa PODE é o
@@ -75,6 +76,53 @@ export async function atualizarReunioesAction(): Promise<Resultado> {
     return { ok: true };
   } catch (e) {
     return paraResultado(e);
+  }
+}
+
+// ---------------------------------------------------------------
+// oportunidades de upsell (ClickUp do comercial)
+// ---------------------------------------------------------------
+
+/**
+ * Registra a oportunidade: vira tarefa na lista Leads & Oportunidades do
+ * ClickUp, na etapa lead. O ClickUp não tem RLS, então aqui há regra de
+ * permissão (`podeRegistrar`, a mesma de quem edita o cliente); o cliente
+ * vem pelo RLS, que já esconde quem a pessoa não pode ver.
+ */
+export async function registrarOportunidadeAction(
+  entrada: unknown
+): Promise<{ ok: true; nome: string; url: string; semVinculo: boolean } | { ok: false; erro: string }> {
+  try {
+    const sessao = await obterSessao();
+    if (!sessao) throw new Error("Sua sessão acabou. Entre no Hub de novo.");
+    const nova = validarOportunidade(entrada);
+    const cliente = (await hub.listarClientes()).find((c) => c.id === nova.clienteId);
+    if (!cliente) throw new Error("Cliente não encontrado.");
+    if (!podeRegistrar(sessao, cliente)) {
+      throw new Error(
+        cliente.status === "saiu"
+          ? "Este cliente saiu da Trilha: oportunidade de upsell é para quem ainda é cliente."
+          : "Você registra oportunidades só para os clientes da sua carteira."
+      );
+    }
+    const assessor = cliente.assessorId
+      ? ((await hub.diretorioAssessores()).find((a) => a.id === cliente.assessorId)?.nome ?? null)
+      : null;
+    const criada = await criarOportunidadeNoClickUp({
+      cliente: cliente.nome,
+      clienteOpcao: cliente.clickupClienteOpcao,
+      categoria: nova.categoria,
+      descritivo: nova.descritivo,
+      registradoPor: sessao.nome,
+      assessor,
+      quando: new Date(),
+    });
+    revalidateTag(TAG_OPORTUNIDADES, { expire: 0 });
+    revalidatePath("/oportunidades");
+    revalidatePath("/inicio");
+    return { ok: true, nome: criada.nome, url: criada.url, semVinculo: !cliente.clickupClienteOpcao };
+  } catch (e) {
+    return paraResultado(e) as { ok: false; erro: string };
   }
 }
 

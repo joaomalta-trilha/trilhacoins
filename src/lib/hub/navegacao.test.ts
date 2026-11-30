@@ -27,12 +27,20 @@ describe("itens do menu", () => {
       .filter((i) => !i.emBreve)
       .map((i) => i.href);
 
-  it("assessor vê o próprio dia, a carteira, a Trilha e o Coins", () => {
-    expect(hrefs("assessor", "assessor")).toEqual(["/inicio", "/clientes", "/assessoria", "/trilha", "/coins"]);
+  it("assessor vê o próprio dia, a carteira, a Trilha, o Coins e as oportunidades de upsell", () => {
+    expect(hrefs("assessor", "assessor")).toEqual(["/inicio", "/clientes", "/assessoria", "/trilha", "/coins", "/oportunidades"]);
   });
 
-  it("gestão tem a planilha de Clientes, as Reuniões e as carteiras em Assessoria", () => {
-    expect(hrefs("coordenacao", "gestao")).toEqual(["/gestao", "/clientes", "/reunioes", "/assessoria", "/trilha", "/coins"]);
+  it("gestão tem a planilha de Clientes, as Reuniões, as carteiras em Assessoria e as oportunidades", () => {
+    expect(hrefs("coordenacao", "gestao")).toEqual([
+      "/gestao",
+      "/clientes",
+      "/reunioes",
+      "/assessoria",
+      "/trilha",
+      "/coins",
+      "/oportunidades",
+    ]);
   });
 
   it("só a diretoria vê Usuários, e no painel da conta, não na barra", () => {

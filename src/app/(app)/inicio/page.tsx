@@ -9,14 +9,14 @@ import {
   Coins,
   ExternalLink,
   Flag,
-  MessageCircle,
-  Users,
+  TrendingUp,
 } from "lucide-react";
 import { obterContexto } from "@/lib/hub/contexto";
 import { MigracaoPendenteError, type ClienteRow, listarClientes, obterDossiesDe } from "@/lib/data/hub";
 import { obterPainelAssessor } from "@/lib/data/repo";
-import { buscarReunioes } from "@/lib/data/clickup";
+import { buscarOportunidades, buscarReunioes } from "@/lib/data/clickup";
 import { resumirCarteira } from "@/lib/hub/exigencia";
+import { resumirOportunidades, vincularOportunidades } from "@/lib/hub/oportunidades";
 import { paraFazerDoAssessor } from "@/lib/hub/inicio";
 import {
   contarClientesComReuniao,
@@ -28,7 +28,7 @@ import {
 } from "@/lib/hub/reunioes";
 import { agoraEmMaceio, montarRotina, ritosDoDia } from "@/lib/hub/rotina";
 import { primeiroNome } from "@/lib/hub/texto";
-import { AvisoMigracao, Cena, Chip, EmBreve, Faixa, Ic, PaginaTopo, Seta } from "@/components/hub/basicos";
+import { AvisoMigracao, Cena, EmBreve, Faixa, Ic, PaginaTopo, Seta } from "@/components/hub/basicos";
 import { SeletorVerComo } from "@/components/hub/ver-como";
 import { Barra, fmt } from "@/components/ui";
 
@@ -94,25 +94,6 @@ function CartaoAtencao({ clientes }: { clientes: ClienteRow[] }) {
   );
 }
 
-/** Indicador que ainda não existe: chega com o WhatsApp da Trilha (fase 4). */
-function IndicadorEmBreve({ icone, titulo, sobre }: { icone: React.ReactNode; titulo: string; sobre: string }) {
-  return (
-    <div className="card indicador-em-breve">
-      <div className="card-hd">
-        <Ic>{icone}</Ic>
-        <Chip>fase 4</Chip>
-      </div>
-      <div className="card-t">
-        {titulo}
-        <small>{sobre}</small>
-      </div>
-      <div className="card-ft">
-        <span className="em-breve-rotulo">Chega com o WhatsApp da Trilha</span>
-      </div>
-    </div>
-  );
-}
-
 /**
  * Início do assessor: a visão geral do dia. Os indicadores da carteira e o
  * que pede ação agora. A rotina da semana e as reuniões, em detalhe, ficam
@@ -139,10 +120,11 @@ export default async function InicioPage() {
   }
   const clientes = visiveis.filter((c) => alvo && c.assessorId === alvo.id && c.status !== "saiu");
 
-  const [painel, dossies, leitura] = await Promise.all([
+  const [painel, dossies, leitura, oportunidades] = await Promise.all([
     alvo ? obterPainelAssessor(alvo.id).catch(() => undefined) : Promise.resolve(undefined),
     migracaoPendente ? Promise.resolve(new Map<string, string>()) : obterDossiesDe(clientes.map((c) => c.id)),
     alvo && !migracaoPendente ? buscarReunioes(agora) : Promise.resolve(null),
+    alvo && !migracaoPendente ? buscarOportunidades() : Promise.resolve(null),
   ]);
 
   const resumo = resumirCarteira(clientes.map((c) => c.exigenciaPts), alvo?.nivel);
@@ -168,6 +150,12 @@ export default async function InicioPage() {
   const vencidas = vencidasDoMes(porCliente, clientes, mes);
   const itens = paraFazerDoAssessor({ vencidas, linhas, ritosHoje: hoje, diaUtil, nomeDoMes: nomeMes });
   const pctReunioes = conta.clientes ? Math.round((conta.comReuniao / conta.clientes) * 100) : 0;
+  const upsell = oportunidades?.ok
+    ? resumirOportunidades(
+        vincularOportunidades(oportunidades.oportunidades, clientes).map((l) => l.oportunidade),
+        mes
+      )
+    : null;
 
   const resumoDoDia = [
     !diaUtil
@@ -326,16 +314,34 @@ export default async function InicioPage() {
               </div>
             )}
 
-            <IndicadorEmBreve
-              icone={<MessageCircle strokeWidth={1.6} />}
-              titulo="SLA de resposta no grupo"
-              sobre="tempo até o time responder o cliente no grupo de WhatsApp"
-            />
-            <IndicadorEmBreve
-              icone={<Users strokeWidth={1.6} />}
-              titulo="Pontos de contato"
-              sobre="conversas com cada cliente na semana (a meta é 3)"
-            />
+            <Link href="/oportunidades" className="card card-dupla">
+              <div className="card-hd">
+                <Ic>
+                  <TrendingUp strokeWidth={1.6} />
+                </Ic>
+                <Seta />
+              </div>
+              <div className="card-t">
+                Oportunidades de upsell · {nomeMes}
+                <small>landing page e audiovisual para quem já é cliente</small>
+              </div>
+              <div className="card-ft">
+                {upsell ? (
+                  <span className="num">
+                    {upsell.noMes}
+                    <small>
+                      {upsell.noMes === 1 ? "registrada" : "registradas"}
+                      {upsell.andamento ? ` · ${upsell.andamento} em andamento` : ""}
+                    </small>
+                  </span>
+                ) : (
+                  <span className="em-breve-rotulo">O ClickUp não respondeu agora</span>
+                )}
+                <span className="card-convite">
+                  O cliente demonstrou interesse? Registre aqui e a oportunidade vai direto para o comercial.
+                </span>
+              </div>
+            </Link>
           </div>
         </section>
       </Cena>
@@ -385,12 +391,15 @@ export default async function InicioPage() {
           <div className="secao-cab">
             <h2>Chega nas próximas fases</h2>
           </div>
-          <div className="grade-2">
+          <div className="grade-3">
             <EmBreve titulo="Tarefas em atraso" fase="fase 3">
               Suas tarefas vencidas e as que vencem hoje no ClickUp, antes de virarem atrasadas às 18h.
             </EmBreve>
-            <EmBreve titulo="Mensagens a responder" fase="fase 4">
-              Clientes esperando resposta no grupo e insatisfações abertas, com o prazo de 24h úteis.
+            <EmBreve titulo="SLA de resposta no grupo" fase="fase 4">
+              Clientes esperando resposta no grupo de WhatsApp há mais de 2 horas, e o tom das conversas.
+            </EmBreve>
+            <EmBreve titulo="Pontos de contato" fase="fase 4">
+              Dias da semana em que o grupo de cada cliente foi movimentado pela Trilha (a meta é 3).
             </EmBreve>
           </div>
         </div>

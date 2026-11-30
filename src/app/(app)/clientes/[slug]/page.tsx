@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ClipboardList, Pencil, Video } from "lucide-react";
+import { ClipboardList, Pencil, TrendingUp, Video } from "lucide-react";
 import { obterContexto } from "@/lib/hub/contexto";
+import { podeRegistrar } from "@/lib/hub/oportunidades";
 import { MigracaoPendenteError, diretorioAssessores, obterClientePorSlug } from "@/lib/data/hub";
 import { lerDossie, lerFrequencias, campo } from "@/lib/hub/dossie";
 import { buscarReunioes } from "@/lib/data/clickup";
@@ -48,6 +49,11 @@ export default async function ClientePage({ params }: { params: Promise<{ slug: 
   const { cliente, dossie } = dados;
 
   const podeEditar = ctx.sessao.papel !== "assessor";
+  // a mesma regra do envio: assessor na própria carteira, coordenação nos clientes dela, diretoria em todos
+  const podeOportunidade = podeRegistrar(
+    { papel: ctx.sessao.papel, id: ctx.sessao.id, assessorId: ctx.sessao.assessorId },
+    cliente
+  );
   const assessor = cliente.assessorId ? nomes.get(cliente.assessorId) : null;
   const d = dossie ? lerDossie(dossie.conteudoMd) : null;
   const frase = (d && campo(d, "Em uma frase")) || cliente.frase;
@@ -89,17 +95,29 @@ export default async function ClientePage({ params }: { params: Promise<{ slug: 
       <Cena>
         <div className="acoes-topo">
           <Voltar href="/clientes">{ctx.modo === "gestao" ? "Clientes" : "Minha carteira"}</Voltar>
-          {podeEditar && (
+          {(podeEditar || podeOportunidade) && (
             <div className="acoes-botoes">
-              <Link href={`/clientes/${cliente.slug}/dossie`} className="btn btn-primario">
-                <ClipboardList strokeWidth={1.6} aria-hidden="true" />
-                Preencher dossiê
-              </Link>
-              <Link href={`/clientes/${cliente.slug}/editar`} className="btn btn-secundario">
-                <Pencil strokeWidth={1.6} aria-hidden="true" />
-                Editar
-              </Link>
-              <MarcarAtencao id={cliente.id} slug={cliente.slug} nome={cliente.nome} pedeAtencao={cliente.pedeAtencao} />
+              {podeEditar && (
+                <>
+                  <Link href={`/clientes/${cliente.slug}/dossie`} className="btn btn-primario">
+                    <ClipboardList strokeWidth={1.6} aria-hidden="true" />
+                    Preencher dossiê
+                  </Link>
+                  <Link href={`/clientes/${cliente.slug}/editar`} className="btn btn-secundario">
+                    <Pencil strokeWidth={1.6} aria-hidden="true" />
+                    Editar
+                  </Link>
+                </>
+              )}
+              {podeOportunidade && (
+                <Link href={`/oportunidades?cliente=${encodeURIComponent(cliente.slug)}#nova`} className="btn btn-secundario">
+                  <TrendingUp strokeWidth={1.6} aria-hidden="true" />
+                  Nova oportunidade
+                </Link>
+              )}
+              {podeEditar && (
+                <MarcarAtencao id={cliente.id} slug={cliente.slug} nome={cliente.nome} pedeAtencao={cliente.pedeAtencao} />
+              )}
             </div>
           )}
         </div>

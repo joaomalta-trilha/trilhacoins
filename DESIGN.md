@@ -348,6 +348,7 @@ A 36px circle with a 1px Hairline stroke holding a 15px outline icon (lucide, st
 - **Internal Padding:** 20px 22px 22px (18px on phones). Head row (icon circle + arrow), title, then a footer pushed to the bottom with the number.
 - **Attention card:** the "Prioridade da semana" card on the assessor's Início (the clients flagged "pede atenção"; its copy speaks of focus, never of who flagged them) is the one warm-dark card: a slate-to-rust radial gradient on #3a302c with white text and translucent black row chips; its gradient slides slowly on hover (desktop only).
 - **Calm state:** when nothing needs attention the same slot becomes a plain white card with a short reassuring line.
+- **Wide card:** on the assessor's Início the upsell card spans two grid columns: the month's count on the left, a one-line invitation to register on the right (hidden on phones).
 
 ### Dark Band
 A Night section with 32px top corners and the paper notch, 56px top padding. Inside: Night Panels (22px radius, hover lifts to the lighter panel tone and 2px), ranked rows (20px radius, position number in Slim 26px, first place in orange, a big score, a meter and chips), and the weekly routine calendar (five Night weekday cards; today has a warm brown gradient, an inset rim and an orange-tinted "hoje" tag).
@@ -358,6 +359,7 @@ A Night section with 32px top corners and the paper notch, 56px top padding. Ins
 
 ### Choices and Switches
 - **Multiple choice:** a wrapping row of 28px pill toggles; off is white with a Hairline stroke, on is solid ink with white text. Never a native multi-select list.
+- **One of a few big options** (the upsell category on Oportunidades): 40px section pills wrapping native radios, icon plus label; the checked one is solid ink, and keyboard focus draws the orange ring around the pill. A muted line under the row explains the chosen option.
 - **On / off:** a drawn 38 × 22px switch (pale grey track, white 16px knob with a small shadow); on turns the track ink and slides the knob 16px. Never the browser checkbox.
 - **Tasks in Markdown:** "[ ]" items render as 10px drawn circles in Night Muted; done ones fill Confirm Green.
 

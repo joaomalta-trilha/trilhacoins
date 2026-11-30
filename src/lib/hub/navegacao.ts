@@ -17,7 +17,8 @@ export type IconeNav =
   | "clientes"
   | "assessoria"
   | "usuarios"
-  | "saude";
+  | "saude"
+  | "oportunidades";
 
 export interface ItemNav {
   href: string;
@@ -55,6 +56,8 @@ export function itensDeNavegacao(papel: Papel, modo: Modo): ItemNav[] {
       { href: "/assessoria", rotulo: "Assessoria", icone: "assessoria" },
       { href: "/trilha", rotulo: "Trilha do Assessor", icone: "trilha" },
       { href: "/coins", rotulo: "Trilha Coins", icone: "coins" },
+      // por último: no celular a doca leva cinco, e o resto vai para o painel da conta
+      { href: "/oportunidades", rotulo: "Oportunidades", icone: "oportunidades" },
       { href: "/tarefas", rotulo: "Tarefas", icone: "tarefas", emBreve: "fase 3" },
     ];
   }
@@ -66,6 +69,7 @@ export function itensDeNavegacao(papel: Papel, modo: Modo): ItemNav[] {
     { href: "/assessoria", rotulo: "Assessoria", icone: "assessoria" },
     { href: "/trilha", rotulo: "Trilha do Assessor", icone: "trilha" },
     { href: "/coins", rotulo: "Trilha Coins", icone: "coins" },
+    { href: "/oportunidades", rotulo: "Oportunidades", icone: "oportunidades" },
   ];
   if (papel === "diretoria") itens.push({ href: "/gestao/usuarios", rotulo: "Usuários", icone: "usuarios", naConta: true });
   itens.push({ href: "/saude", rotulo: "Saúde dos clientes", icone: "saude", emBreve: "fase 4" });

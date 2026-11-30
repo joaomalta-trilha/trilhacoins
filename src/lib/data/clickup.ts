@@ -1,7 +1,17 @@
 import "server-only";
 
-import { unstable_cache } from "next/cache";
+import { revalidateTag, unstable_cache } from "next/cache";
 import { type LeituraBruta, type Reuniao, type TarefaClickUp, type TarefaEnxuta, enxugarTarefa, reuniaoDaTarefa } from "@/lib/hub/reunioes";
+import {
+  type CampoClickUp,
+  type ContextoDaTarefa,
+  type OportunidadeEnxuta,
+  type TarefaDeOportunidade,
+  camposDaLista,
+  enxugarCampo,
+  enxugarOportunidade,
+  montarTarefa,
+} from "@/lib/hub/oportunidades";
 
 // Leitura do ClickUp (fase 3). Só o servidor fala com o ClickUp, com a
 // chave guardada na Vercel (CLICKUP_TOKEN); nenhuma tela chama a API
@@ -81,4 +91,150 @@ export async function buscarReunioes(agora: Date = new Date()): Promise<LeituraR
     if (e instanceof ErroClickUp) return { ok: false, motivo: e.motivo, detalhe: e.message };
     return { ok: false, motivo: "falha", detalhe: e instanceof Error ? e.message : String(e) };
   }
+}
+
+// ---------------------------------------------------------------
+// Oportunidades de upsell (lista Leads & Oportunidades do comercial)
+// ---------------------------------------------------------------
+//
+// Escrita: o Hub cria a tarefa com a chave do servidor (a mesma das
+// reuniões), então a tarefa aparece no ClickUp como criada pelo dono da
+// chave; quem registrou vai na descrição. Leitura: as tarefas com o campo
+// "Clientes" preenchido, enxutas (sem descrição nem contato), em cache de
+// 10 minutos; registrar uma oportunidade derruba o cache.
+
+export const TAG_OPORTUNIDADES = "clickup-oportunidades";
+
+function chave(): string {
+  const token = process.env.CLICKUP_TOKEN?.trim();
+  if (!token) throw new ErroClickUp("falha", "sem chave");
+  return token;
+}
+
+function configOportunidades(): { lista: string; campoClientes: string | null } | null {
+  const lista = process.env.CLICKUP_LISTA_OPORTUNIDADES?.trim();
+  if (!process.env.CLICKUP_TOKEN?.trim() || !lista) return null;
+  return { lista, campoClientes: process.env.CLICKUP_CAMPO_CLIENTES?.trim() || null };
+}
+
+/** Campos da lista (mudam pouco: cache de 1 hora). */
+const lerCamposDaLista = unstable_cache(
+  async (lista: string): Promise<CampoClickUp[]> => {
+    const res = await fetch(`${API}/list/${encodeURIComponent(lista)}/field`, {
+      headers: { Authorization: chave() },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status === 401 || res.status === 403) throw new ErroClickUp("chave-recusada");
+    if (!res.ok) throw new ErroClickUp("falha", `o ClickUp respondeu ${res.status}`);
+    const corpo = (await res.json()) as { fields?: CampoClickUp[] };
+    return (corpo.fields ?? []).map(enxugarCampo);
+  },
+  ["clickup-campos-oportunidades-v1"],
+  { revalidate: 3600, tags: [TAG_OPORTUNIDADES] }
+);
+
+const lerOportunidadesDoClickUp = unstable_cache(
+  async (lista: string, campoClientes: string | null): Promise<{ oportunidades: OportunidadeEnxuta[]; lidasEm: string }> => {
+    const campos = camposDaLista(await lerCamposDaLista(lista), campoClientes);
+    if (!campos.servico) throw new ErroClickUp("falha", "a lista não tem o campo Serviço");
+    if (!campos.clientesId) return { oportunidades: [], lidasEm: new Date().toISOString() };
+    const token = chave();
+    const oportunidades: OportunidadeEnxuta[] = [];
+    for (let pagina = 0; pagina < 20; pagina++) {
+      const q = new URLSearchParams({
+        include_closed: "true",
+        order_by: "created",
+        page: String(pagina),
+        // só quem já é cliente: os leads de fora nem saem do ClickUp
+        custom_fields: JSON.stringify([{ field_id: campos.clientesId, operator: "IS NOT NULL" }]),
+      });
+      const res = await fetch(`${API}/list/${encodeURIComponent(lista)}/task?${q}`, {
+        headers: { Authorization: token },
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (res.status === 401 || res.status === 403) throw new ErroClickUp("chave-recusada");
+      if (!res.ok) throw new ErroClickUp("falha", `o ClickUp respondeu ${res.status}`);
+      const corpo = (await res.json()) as { tasks?: TarefaDeOportunidade[]; last_page?: boolean };
+      const lote = corpo.tasks ?? [];
+      for (const t of lote) {
+        const o = enxugarOportunidade(t, campos);
+        if (o?.clienteOpcao) oportunidades.push(o);
+      }
+      if (corpo.last_page === true || lote.length < 100) break;
+    }
+    return { oportunidades, lidasEm: new Date().toISOString() };
+  },
+  ["clickup-oportunidades-v1"],
+  { revalidate: 600, tags: [TAG_OPORTUNIDADES] }
+);
+
+export type LeituraOportunidades =
+  | { ok: true; oportunidades: OportunidadeEnxuta[]; lidasEm: string }
+  | { ok: false; motivo: "sem-configuracao" | "chave-recusada" | "falha"; detalhe?: string };
+
+/** Oportunidades de upsell da lista do comercial (todas; cada tela filtra pelos clientes que a pessoa vê). */
+export async function buscarOportunidades(): Promise<LeituraOportunidades> {
+  const config = configOportunidades();
+  if (!config) return { ok: false, motivo: "sem-configuracao" };
+  try {
+    return { ok: true, ...(await lerOportunidadesDoClickUp(config.lista, config.campoClientes)) };
+  } catch (e) {
+    if (e instanceof ErroClickUp) return { ok: false, motivo: e.motivo, detalhe: e.message };
+    return { ok: false, motivo: "falha", detalhe: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Cria a oportunidade no comercial: tarefa "Cliente - Categoria" na etapa
+ * lead. As mensagens de erro já saem em português, para a tela.
+ */
+export async function criarOportunidadeNoClickUp(
+  c: ContextoDaTarefa & { clienteOpcao: string | null }
+): Promise<{ id: string; nome: string; url: string }> {
+  const config = configOportunidades();
+  if (!config) {
+    throw new Error("A ligação com o comercial no ClickUp ainda não foi configurada no servidor. Avise a diretoria.");
+  }
+  let campos: ReturnType<typeof camposDaLista>;
+  try {
+    campos = camposDaLista(await lerCamposDaLista(config.lista), config.campoClientes);
+  } catch (e) {
+    throw new Error(
+      e instanceof ErroClickUp && e.motivo === "chave-recusada"
+        ? "O ClickUp recusou a chave do Hub. Avise a diretoria."
+        : "Não deu para falar com o ClickUp agora. Tente de novo em alguns minutos."
+    );
+  }
+  const tarefa = montarTarefa(c, campos);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API}/list/${encodeURIComponent(config.lista)}/task`, {
+      method: "POST",
+      headers: { Authorization: chave(), "Content-Type": "application/json" },
+      body: JSON.stringify(tarefa),
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    // pode ter criado e só a resposta não ter chegado
+    throw new Error("O ClickUp demorou para responder. Confira a lista do comercial antes de tentar de novo.");
+  }
+  if (res.status === 401 || res.status === 403) throw new Error("O ClickUp recusou a chave do Hub. Avise a diretoria.");
+  if (!res.ok) {
+    // campo ou opção mudou no ClickUp: a próxima tentativa lê os campos de novo
+    revalidateTag(TAG_OPORTUNIDADES, { expire: 0 });
+    const detalhe = await res
+      .json()
+      .then((j: { err?: unknown }) => (typeof j.err === "string" ? j.err : null))
+      .catch(() => null);
+    throw new Error(
+      `O ClickUp não aceitou a oportunidade (${res.status}${detalhe ? `: ${detalhe}` : ""}). Tente de novo em alguns minutos.`
+    );
+  }
+  const criada = (await res.json().catch(() => ({}))) as { id?: string; url?: string };
+  if (!criada.id) throw new Error("O ClickUp não confirmou a tarefa. Confira a lista do comercial antes de tentar de novo.");
+  return { id: criada.id, nome: tarefa.name, url: criada.url ?? `https://app.clickup.com/t/${criada.id}` };
 }
