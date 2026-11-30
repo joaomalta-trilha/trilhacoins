@@ -11,49 +11,70 @@ export function MetricaEscura({ rotulo, valor, nota }: { rotulo: string; valor: 
   );
 }
 
+/**
+ * Coins por mês: colunas finas com o total no topo, a base recorrente
+ * embaixo e o bônus em cima, e a linha da base de 1.300 rotulada ao lado.
+ * Passar o mouse ou o teclado numa coluna mostra base e bônus; o leitor
+ * de tela lê a mesma conta numa frase por mês.
+ */
 export function GraficoHistorico({
   historico,
 }: {
   historico: { mes: string; coinsRecorrente: number; coinsBonus: number }[];
 }) {
-  const largura = 700;
-  const altura = 170;
-  const margemBaixo = 22;
-  const margem = 6;
-  const maxHist = Math.max(BASE_MENSAL, ...historico.map((h) => h.coinsRecorrente + h.coinsBonus), 1);
-  const escala = (v: number) => (v / maxHist) * (altura - margemBaixo);
-  const larguraBarra = (largura - margem * 2) / historico.length;
-  const yBase = altura - margemBaixo;
-  const yTeto = yBase - escala(BASE_MENSAL);
+  const totais = historico.map((h) => h.coinsRecorrente + h.coinsBonus);
+  const teto = Math.max(BASE_MENSAL, ...totais, 1);
+  const pct = (v: number) => `${(v / teto) * 100}%`;
 
   return (
-    <svg viewBox={`0 0 ${largura} ${altura + 16}`} width="100%" role="img" aria-label="Histórico mensal de coins">
-      <line x1={margem} y1={yTeto} x2={largura - margem} y2={yTeto} stroke="var(--line)" strokeDasharray="4 4" strokeWidth={1} />
-      <text x={largura - margem} y={yTeto - 5} textAnchor="end" fontSize={10} fill="var(--muted)">
-        base 1.300
-      </text>
-      {historico.map((h, i) => {
-        const x = margem + i * larguraBarra + larguraBarra * 0.22;
-        const w = larguraBarra * 0.56;
-        const hRec = escala(h.coinsRecorrente);
-        const hBon = escala(h.coinsBonus);
-        return (
-          <g key={h.mes}>
-            <rect x={x} y={yBase - hRec} width={w} height={hRec} rx={3} fill="var(--ink)" />
-            {hBon > 0 && <rect x={x} y={yBase - hRec - hBon - 2} width={w} height={hBon} rx={3} fill="var(--accent)" />}
-            <text
-              x={x + w / 2}
-              y={altura + 12}
-              textAnchor="middle"
-              fontSize={10}
-              fill={ehCheckpoint(h.mes) ? "var(--accent-ink)" : "var(--muted)"}
-            >
-              {rotuloMes(h.mes)}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
+    <div className="hist">
+      <div className="hist-plot" style={{ ["--meses" as string]: historico.length }}>
+        <div className="hist-base" style={{ bottom: pct(BASE_MENSAL) }} aria-hidden="true">
+          <span>base {fmt(BASE_MENSAL)}</span>
+        </div>
+        <ol className="hist-colunas" aria-label="Histórico mensal de coins">
+          {historico.map((h, i) => {
+            const total = totais[i];
+            const checkpoint = ehCheckpoint(h.mes);
+            return (
+              <li key={h.mes} className="hist-coluna" tabIndex={0}>
+                <span className="sr-only">
+                  {rotuloMes(h.mes)}
+                  {checkpoint ? " (checkpoint)" : ""}: {fmt(total)} coins, sendo {fmt(h.coinsRecorrente)} da base
+                  recorrente e {fmt(h.coinsBonus)} de bônus.
+                </span>
+                <span className="hist-pilha" style={{ height: pct(total) }} aria-hidden="true">
+                  {h.coinsBonus > 0 && <i className="hist-bonus" style={{ flexGrow: h.coinsBonus }} />}
+                  {h.coinsRecorrente > 0 && <i className="hist-recorrente" style={{ flexGrow: h.coinsRecorrente }} />}
+                </span>
+                <b className="hist-valor" style={{ bottom: `calc(${pct(total)} + 8px)` }} aria-hidden="true">
+                  {fmt(total)}
+                </b>
+                <span className={`hist-mes${checkpoint ? " checkpoint" : ""}`} aria-hidden="true">
+                  {rotuloMes(h.mes)}
+                  {checkpoint && <small>checkpoint</small>}
+                </span>
+                <span className="hist-dica" aria-hidden="true">
+                  <small>
+                    {rotuloMes(h.mes)}
+                    {checkpoint ? " · checkpoint" : ""}
+                  </small>
+                  <b>{fmt(total)} coins</b>
+                  <span>
+                    <i style={{ ["--c" as string]: "var(--ink)" }} />
+                    <b>{fmt(h.coinsRecorrente)}</b> base recorrente
+                  </span>
+                  <span>
+                    <i style={{ ["--c" as string]: "var(--accent)" }} />
+                    <b>{fmt(h.coinsBonus)}</b> bônus
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </div>
   );
 }
 
