@@ -9,7 +9,15 @@ import { Md } from "./markdown";
 export function EditorConteudo({
   conteudo,
 }: {
-  conteudo: { id: string; slug: string; titulo: string; resumo: string | null; corpoMd: string; publicado: boolean };
+  conteudo: {
+    id: string;
+    slug: string;
+    titulo: string;
+    resumo: string | null;
+    corpoMd: string;
+    publicado: boolean;
+    soGestao: boolean;
+  };
 }) {
   const router = useRouter();
   const [pendente, iniciar] = useTransition();
@@ -17,14 +25,24 @@ export function EditorConteudo({
   const [resumo, setResumo] = useState(conteudo.resumo ?? "");
   const [corpo, setCorpo] = useState(conteudo.corpoMd);
   const [publicado, setPublicado] = useState(conteudo.publicado);
+  const [soGestao, setSoGestao] = useState(conteudo.soGestao);
+  const [soGestaoSalvo, setSoGestaoSalvo] = useState(conteudo.soGestao);
   const [previa, setPrevia] = useState(false);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
 
   function salvar() {
     setMsg(null);
     iniciar(async () => {
-      const r = await salvarConteudoAction(conteudo.id, conteudo.slug, { titulo, resumo, corpoMd: corpo, publicado });
+      // a marca "só gestão" vai só quando muda: assim o resto salva mesmo antes da migration 0013
+      const r = await salvarConteudoAction(conteudo.id, conteudo.slug, {
+        titulo,
+        resumo,
+        corpoMd: corpo,
+        publicado,
+        ...(soGestao !== soGestaoSalvo ? { soGestao } : {}),
+      });
       if (r.ok) {
+        setSoGestaoSalvo(soGestao);
         setMsg({ tipo: "ok", texto: "Salvo." });
         router.refresh();
       } else setMsg({ tipo: "erro", texto: r.erro });
@@ -62,6 +80,10 @@ export function EditorConteudo({
       <label className="check largo">
         <input type="checkbox" checked={publicado} onChange={(e) => setPublicado(e.target.checked)} />
         <span>Publicado (todo mundo com acesso vê)</span>
+      </label>
+      <label className="check largo">
+        <input type="checkbox" checked={soGestao} onChange={(e) => setSoGestao(e.target.checked)} />
+        <span>Só a gestão vê (diretoria e coordenação; o assessor não vê nem pelo link)</span>
       </label>
       <div className="form-acoes largo">
         <button type="button" className="btn btn-primario" disabled={pendente} onClick={salvar}>

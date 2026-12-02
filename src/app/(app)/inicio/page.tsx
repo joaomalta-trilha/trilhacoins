@@ -21,7 +21,7 @@ import {
 } from "@/lib/data/hub";
 import { obterPainelAssessor } from "@/lib/data/repo";
 import { buscarOportunidades, buscarReunioes } from "@/lib/data/clickup";
-import { resumirCarteira } from "@/lib/hub/exigencia";
+import { contaNaBase } from "@/lib/hub/central-clientes";
 import { resumirOportunidades, semOcultas, vincularOportunidades } from "@/lib/hub/oportunidades";
 import { paraFazerDoAssessor } from "@/lib/hub/inicio";
 import {
@@ -39,13 +39,6 @@ import { SeletorVerComo } from "@/components/hub/ver-como";
 import { Barra, fmt } from "@/components/ui";
 
 export const metadata = { title: "Início" };
-
-const SITUACAO: Record<string, string> = {
-  equilibrada: "carteira equilibrada para o nível",
-  "quase-completa": "carteira perto do limite do nível",
-  completa: "carteira completa para o nível",
-  "sem-nivel": "nível da carteira a definir",
-};
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
@@ -124,7 +117,10 @@ export default async function InicioPage() {
     if (!(e instanceof MigracaoPendenteError)) throw e;
     migracaoPendente = true;
   }
-  const clientes = visiveis.filter((c) => alvo && c.assessorId === alvo.id && c.status !== "saiu");
+  // só o cliente ativo entra nas contas e no que o Início cobra; pausado (stand by) fica de fora
+  const daCarteira = visiveis.filter((c) => alvo && c.assessorId === alvo.id);
+  const clientes = daCarteira.filter(contaNaBase);
+  const pausados = daCarteira.filter((c) => c.status === "pausado").length;
 
   const [painel, dossies, leitura, oportunidades, ocultas] = await Promise.all([
     alvo ? obterPainelAssessor(alvo.id).catch(() => undefined) : Promise.resolve(undefined),
@@ -136,7 +132,6 @@ export default async function InicioPage() {
       : Promise.resolve(new Set<string>()),
   ]);
 
-  const resumo = resumirCarteira(clientes.map((c) => c.exigenciaPts), alvo?.nivel);
   const pedemAtencao = clientes
     .filter((c) => c.pedeAtencao)
     .sort((a, b) => (b.exigenciaPts ?? 0) - (a.exigenciaPts ?? 0) || a.nome.localeCompare(b.nome));
@@ -269,20 +264,17 @@ export default async function InicioPage() {
               <div className="card-t">
                 Carteira{alvo?.nivel ? ` · ${alvo.nivel}` : ""}
                 <small>
-                  {plural(clientes.length, "cliente", "clientes")} · {SITUACAO[resumo.situacao]}
+                  {pausados > 0
+                    ? `${plural(pausados, "pausado fica", "pausados ficam")} fora da conta`
+                    : "Dossiê, contatos e rotina de cada cliente"}
                 </small>
               </div>
               <div className="card-ft">
                 <span className="num">
-                  {resumo.pts}
-                  <small>{resumo.teto ? `de ${resumo.teto.pts} pontos` : "pontos de exigência"}</small>
+                  {clientes.length}
+                  <small>{clientes.length === 1 ? "cliente ativo" : "clientes ativos"}</small>
                 </span>
               </div>
-              {resumo.teto && (
-                <div className={`sit-${resumo.situacao}`}>
-                  <Barra pct={resumo.pct ?? 0} />
-                </div>
-              )}
             </Link>
 
             {painel ? (

@@ -39,6 +39,7 @@ export default async function EditarConteudoPage({ params }: { params: Promise<{
             resumo: conteudo.resumo,
             corpoMd: conteudo.corpoMd,
             publicado: conteudo.publicado,
+            soGestao: conteudo.soGestao,
           }}
         />
       </section>

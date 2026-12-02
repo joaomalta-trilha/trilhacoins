@@ -33,10 +33,16 @@ export default async function ConteudoTrilhaPage({ params }: { params: Promise<{
     }
     throw e;
   }
-  if (!conteudo) notFound();
+  // capítulo "só gestão": na visão do assessor ele não existe (o RLS já barra o assessor)
+  const naVisao = (c: { soGestao: boolean }) => ctx.modo === "gestao" || !c.soGestao;
+  if (!conteudo || !naVisao(conteudo)) notFound();
 
   // "Comece por aqui" abre a sequência; as etapas seguem na ordem.
-  const sequencia = [...todos.filter((c) => c.slug === "comece-aqui"), ...todos.filter((c) => c.slug !== "comece-aqui")];
+  const daVisao = todos.filter(naVisao);
+  const sequencia = [
+    ...daVisao.filter((c) => c.slug === "comece-aqui"),
+    ...daVisao.filter((c) => c.slug !== "comece-aqui"),
+  ];
   const i = sequencia.findIndex((c) => c.id === conteudo.id);
   const anterior = i > 0 ? sequencia[i - 1] : null;
   const proximo = i >= 0 && i < sequencia.length - 1 ? sequencia[i + 1] : null;
@@ -62,9 +68,10 @@ export default async function ConteudoTrilhaPage({ params }: { params: Promise<{
                 {conteudo.resumo}
               </p>
             )}
-            {!conteudo.publicado && (
+            {(!conteudo.publicado || conteudo.soGestao) && (
               <div className="sub-row">
-                <Chip tom="atencao">Rascunho, só a diretoria vê</Chip>
+                {!conteudo.publicado && <Chip tom="atencao">Rascunho, só a diretoria vê</Chip>}
+                {conteudo.soGestao && <Chip tom="borda">Só a gestão vê: diretoria e coordenação</Chip>}
               </div>
             )}
           </div>

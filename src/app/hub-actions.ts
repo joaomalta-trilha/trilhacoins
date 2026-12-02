@@ -375,7 +375,7 @@ export async function atualizarPessoaAction(
 export async function salvarConteudoAction(
   id: string,
   slug: string,
-  patch: { titulo?: string; resumo?: string | null; corpoMd?: string; publicado?: boolean }
+  patch: { titulo?: string; resumo?: string | null; corpoMd?: string; publicado?: boolean; soGestao?: boolean }
 ): Promise<Resultado> {
   try {
     const limpo: Parameters<typeof hub.salvarConteudo>[1] = {};
@@ -390,6 +390,7 @@ export async function salvarConteudoAction(
       limpo.corpoMd = patch.corpoMd;
     }
     if (patch.publicado !== undefined) limpo.publicado = Boolean(patch.publicado);
+    if (patch.soGestao !== undefined) limpo.soGestao = Boolean(patch.soGestao);
     await hub.salvarConteudo(uuid(id), limpo);
     revalidatePath("/trilha");
     revalidatePath(`/trilha/${encodeURIComponent(slug)}`);

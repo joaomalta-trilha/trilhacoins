@@ -50,6 +50,15 @@ export function passaNoStatus(s: StatusTabela, l: Pick<LinhaCliente, "status">):
   return true;
 }
 
+/**
+ * Quem entra nas contas de clientes (base ativa, carteira, reuniões do mês,
+ * exigência da carteira): só o ativo. Pausado é o "stand by" do ClickUp e,
+ * como quem saiu, fica fora das contas.
+ */
+export function contaNaBase(c: Pick<LinhaCliente, "status">): boolean {
+  return c.status === "ativo";
+}
+
 export function temPendencia(p: Pendencia, l: Pick<LinhaCliente, "dossie" | "pts" | "pedeAtencao">): boolean {
   if (p === "atencao") return l.pedeAtencao;
   return p === "incompletos" ? l.dossie.faltam.length > 0 : l.pts === null;

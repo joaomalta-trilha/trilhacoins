@@ -11,6 +11,7 @@ import {
 } from "@/lib/data/hub";
 import { listarAssessoresAtivos } from "@/lib/data/repo";
 import { resumirCarteira } from "@/lib/hub/exigencia";
+import { contaNaBase } from "@/lib/hub/central-clientes";
 import { AvisoMigracao, Cena, PaginaTopo, iniciais } from "@/components/hub/basicos";
 import { type CartaoCliente, type Filtro, type GrupoClientes, ListaClientes } from "@/components/hub/lista-clientes";
 import { AssessoriaDoAssessor } from "./do-assessor";
@@ -90,7 +91,8 @@ export default async function AssessoriaPage({
 
   const grupos: GrupoClientes[] = [...porAssessor.entries()]
     .map(([assessorId, lista]) => {
-      const ativos = lista.filter((c) => c.status !== "saiu");
+      // pausado (stand by) e quem saiu ficam fora da conta e da exigência da carteira
+      const ativos = lista.filter(contaNaBase);
       const nivel = nivelDe.get(assessorId) ?? null;
       const r = resumirCarteira(ativos.map((c) => c.exigenciaPts), nivel);
       const squads = [...new Set(lista.map((c) => c.squad).filter(Boolean))];
@@ -116,8 +118,8 @@ export default async function AssessoriaPage({
     });
   }
 
-  const ativos = clientes.filter((c) => c.status === "ativo").length;
-  const pendentes = clientes.filter((c) => !comDossie.has(c.id)).length;
+  const ativos = clientes.filter(contaNaBase).length;
+  const pendentes = clientes.filter((c) => contaNaBase(c) && !comDossie.has(c.id)).length;
 
   return (
     <Cena>

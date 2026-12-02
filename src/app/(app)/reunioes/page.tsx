@@ -11,6 +11,7 @@ import {
   obterDossiesDe,
 } from "@/lib/data/hub";
 import { buscarReunioes } from "@/lib/data/clickup";
+import { contaNaBase } from "@/lib/hub/central-clientes";
 import {
   contarClientesComReuniao,
   mesDaTela,
@@ -66,7 +67,8 @@ export default async function ReunioesPage({ searchParams }: { searchParams: Pro
     throw e;
   }
 
-  const daTela = clientes.filter((c) => c.status !== "saiu");
+  // só o cliente ativo entra na conta das reuniões; pausado (stand by) e quem saiu ficam de fora
+  const daTela = clientes.filter(contaNaBase);
   const [dossies, leitura, pessoas, opcoes] = await Promise.all([
     obterDossiesDe(daTela.map((c) => c.id)),
     buscarReunioes(agora),

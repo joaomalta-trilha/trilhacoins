@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  contaNaBase,
   enderecoDaTabela,
   passaNoStatus,
   pendenciaDaTabela,
@@ -54,5 +55,13 @@ describe("planilha de clientes", () => {
     expect(resumoDoDossie(dossie(0, Array(17).fill("x")))).toBe("Nada respondido ainda");
     expect(resumoDoDossie(dossie(15, ["Conta no Meta", "Acesso ao CRM"]))).toBe("Falta Conta no Meta e Acesso ao CRM");
     expect(resumoDoDossie(dossie(12, ["a", "b", "c", "d", "e"]))).toBe("Faltam 5 de 17");
+  });
+});
+
+describe("contaNaBase", () => {
+  it("só o ativo entra nas contas: pausado (stand by) e quem saiu ficam de fora", () => {
+    expect(contaNaBase({ status: "ativo" })).toBe(true);
+    expect(contaNaBase({ status: "pausado" })).toBe(false);
+    expect(contaNaBase({ status: "saiu" })).toBe(false);
   });
 });

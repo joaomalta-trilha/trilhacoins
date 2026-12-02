@@ -13,15 +13,13 @@ import {
   listarTodasLiberacoes,
   obterDossiesDe,
 } from "@/lib/data/hub";
-import { resumirCarteira } from "@/lib/hub/exigencia";
 import { completudeDoDossie } from "@/lib/hub/formulario-dossie";
 import { AvisoMigracao, Cena, Ic, PaginaTopo, iniciais } from "@/components/hub/basicos";
 import { type CartaoCliente, type Filtro, type GrupoClientes, ListaClientes } from "@/components/hub/lista-clientes";
 import { SeletorVerComo } from "@/components/hub/ver-como";
 import { CentralClientes } from "@/components/hub/central-clientes";
-import { type LinhaCliente, pendenciaDaTabela, statusDaTabela } from "@/lib/hub/central-clientes";
+import { type LinhaCliente, contaNaBase, pendenciaDaTabela, statusDaTabela } from "@/lib/hub/central-clientes";
 import { listarAssessoresAtivos } from "@/lib/data/repo";
-import { Barra } from "@/components/ui";
 
 export async function generateMetadata() {
   const ctx = await obterContexto();
@@ -30,13 +28,7 @@ export async function generateMetadata() {
 
 const FILTROS_VALIDOS: Filtro[] = ["todos", "atencao", "sem-dossie", "sem-assessor", "pausados"];
 
-const ROTULO_SITUACAO: Record<string, string> = {
-  equilibrada: "equilibrada para o nível",
-  "quase-completa": "perto do limite do nível",
-  completa: "completa para o nível",
-  "sem-nivel": "nível a definir",
-};
-
+/** Cartão da Minha carteira. Sem a nota de exigência: ela é só da gestão e nem chega ao navegador do assessor. */
 function cartao(c: ClienteRow, comDossie: Set<string>): CartaoCliente {
   return {
     slug: c.slug,
@@ -45,7 +37,7 @@ function cartao(c: ClienteRow, comDossie: Set<string>): CartaoCliente {
     frase: c.frase || c.objetivo,
     pacote: c.pacote,
     status: c.status,
-    pts: c.exigenciaPts,
+    pts: null,
     pedeAtencao: c.pedeAtencao,
     piloto: c.pilotoAssistente,
     temDossie: comDossie.has(c.id),
@@ -94,19 +86,25 @@ export default async function ClientesPage({
   // ---------------- experiência do assessor ----------------
   if (ctx.modo === "assessor") {
     const alvo = ctx.assessorAlvo;
-    const meus = clientes.filter((c) => alvo && c.assessorId === alvo.id && c.status !== "saiu").sort(ordem);
+    // pausado (stand by) continua na lista, depois dos ativos, mas fica fora da conta
+    const meus = clientes
+      .filter((c) => alvo && c.assessorId === alvo.id && c.status !== "saiu")
+      .sort((a, b) => Number(contaNaBase(b)) - Number(contaNaBase(a)) || ordem(a, b));
+    const ativos = meus.filter(contaNaBase);
+    const pausados = meus.length - ativos.length;
     const liberadosIds = new Set(liberacoes.filter((l) => l.assessorId === alvo?.id).map((l) => l.clienteId));
     const liberados = clientes
       .filter((c) => c.assessorId !== alvo?.id && (c.dossieAbertoATodos || liberadosIds.has(c.id)))
       .sort(ordem);
-    const resumo = resumirCarteira(meus.map((c) => c.exigenciaPts), alvo?.nivel);
-    const atencao = meus.filter((c) => c.pedeAtencao).length;
+    const atencao = ativos.filter((c) => c.pedeAtencao).length;
 
     const grupos: GrupoClientes[] = [
       {
         chave: "minha",
         titulo: alvo && ctx.sessao.papel !== "assessor" ? `Carteira de ${alvo.nome}` : "Sua carteira",
-        subtitulo: `${meus.length} ${meus.length === 1 ? "cliente" : "clientes"}, quem pede atenção primeiro`,
+        subtitulo: `${ativos.length} ${ativos.length === 1 ? "cliente ativo" : "clientes ativos"}${
+          pausados ? ` e ${pausados} ${pausados === 1 ? "pausado" : "pausados"}` : ""
+        }, quem pede atenção primeiro`,
         clientes: meus.map((c) => cartao(c, comDossie)),
       },
     ];
@@ -133,20 +131,18 @@ export default async function ClientesPage({
                 {alvo?.nivel && <span className="chip">{alvo.nivel}</span>}
               </div>
               <div className="num grande">
-                {resumo.pts}
-                <small>{resumo.teto ? `de ${resumo.teto.pts} pontos de exigência` : "pontos de exigência"}</small>
+                {ativos.length}
+                <small>{ativos.length === 1 ? "cliente ativo" : "clientes ativos"}</small>
               </div>
-              {resumo.teto && (
-                <div className={`sit-${resumo.situacao}`}>
-                  <Barra pct={resumo.pct ?? 0} />
-                </div>
-              )}
               <div className="linha-meta">
                 <span>
-                  {meus.length} {meus.length === 1 ? "cliente" : "clientes"}
-                  {atencao ? ` · ${atencao} ${atencao === 1 ? "pede" : "pedem"} atenção` : ""}
+                  {atencao ? `${atencao} ${atencao === 1 ? "pede" : "pedem"} atenção` : "Ninguém pede atenção agora"}
                 </span>
-                <span>Carteira {ROTULO_SITUACAO[resumo.situacao]}</span>
+                {pausados > 0 && (
+                  <span>
+                    {pausados} {pausados === 1 ? "pausado fica" : "pausados ficam"} fora da conta
+                  </span>
+                )}
               </div>
             </div>
           }
@@ -207,9 +203,9 @@ export default async function ClientesPage({
     };
   });
 
-  const ativos = clientes.filter((c) => c.status === "ativo").length;
-  const completos = linhas.filter((l) => l.status === "ativo" && l.dossie.faltam.length === 0).length;
-  const semClickUp = clientes.filter((c) => c.status !== "saiu" && !c.clickupClienteOpcao).length;
+  const ativos = clientes.filter(contaNaBase).length;
+  const completos = linhas.filter((l) => contaNaBase(l) && l.dossie.faltam.length === 0).length;
+  const semClickUp = clientes.filter((c) => contaNaBase(c) && !c.clickupClienteOpcao).length;
 
   return (
     <Cena>

@@ -135,13 +135,16 @@ export default async function ClientePage({ params }: { params: Promise<{ slug: 
                 <span>Squad</span>
                 <b>{cliente.squad ?? "—"}</b>
               </div>
-              <div className="fato">
-                <span>Nota de exigência</span>
-                <b>
-                  {cliente.exigenciaPts !== null ? `${cliente.exigenciaPts} pts` : "—"}{" "}
-                  <Estrelas pts={cliente.exigenciaPts} />
-                </b>
-              </div>
+              {/* a nota de exigência é só da gestão: na visão do assessor ela nem é desenhada */}
+              {ctx.modo === "gestao" && (
+                <div className="fato">
+                  <span>Nota de exigência</span>
+                  <b>
+                    {cliente.exigenciaPts !== null ? `${cliente.exigenciaPts} pts` : "—"}{" "}
+                    <Estrelas pts={cliente.exigenciaPts} />
+                  </b>
+                </div>
+              )}
               <div className="fato">
                 <span>Pacote</span>
                 <b>{cliente.pacote?.replace(/\s*\+\s*Audiovisual/i, "") ?? "—"}</b>

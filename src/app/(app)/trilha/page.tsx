@@ -27,8 +27,10 @@ export default async function TrilhaPage() {
     throw e;
   }
 
-  const abertura = conteudos.find((c) => c.slug === "comece-aqui");
-  const etapas = conteudos.filter((c) => c.slug !== "comece-aqui");
+  // capítulo "só gestão" fica fora da visão do assessor (também para a gestão vendo como assessor)
+  const daVisao = ctx.modo === "assessor" ? conteudos.filter((c) => !c.soGestao) : conteudos;
+  const abertura = daVisao.find((c) => c.slug === "comece-aqui");
+  const etapas = daVisao.filter((c) => c.slug !== "comece-aqui");
   const ehDiretoria = ctx.sessao.papel === "diretoria";
 
   return (
@@ -38,7 +40,7 @@ export default async function TrilhaPage() {
         lede="O caminho de entrada na operação, nesta ordem: quem é a Trilha, como trabalhamos, o que acontece por trás e os Trilha Coins."
       />
 
-      {conteudos.length === 0 && (
+      {daVisao.length === 0 && (
         <div className="vazio" style={{ marginTop: 40 }}>
           <b>Nenhum conteúdo publicado ainda</b>
           <p>
@@ -83,9 +85,10 @@ export default async function TrilhaPage() {
               <h3>{c.titulo}</h3>
               {n && <span className="etapa-rotulo">{continuacao ? `Continuação da etapa ${n}` : `Etapa ${n}`}</span>}
               {c.resumo && <p>{c.resumo}</p>}
-              {!c.publicado && ehDiretoria && (
+              {((!c.publicado && ehDiretoria) || c.soGestao) && (
                 <div className="chips">
-                  <Chip tom="atencao">Rascunho</Chip>
+                  {!c.publicado && ehDiretoria && <Chip tom="atencao">Rascunho</Chip>}
+                  {c.soGestao && <Chip tom="borda">Só a gestão vê</Chip>}
                 </div>
               )}
             </Link>

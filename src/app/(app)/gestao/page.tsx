@@ -22,6 +22,7 @@ import {
 } from "@/lib/hub/reunioes";
 import { listarAssessoresAtivos, listarUsuarios, mesReferenciaPadrao, statusDoMes } from "@/lib/data/repo";
 import { resumirCarteira } from "@/lib/hub/exigencia";
+import { contaNaBase } from "@/lib/hub/central-clientes";
 import { AvisoMigracao, Cena, Chip, EmBreve, Faixa, Ic, PaginaTopo, Seta } from "@/components/hub/basicos";
 import { Barra, rotuloMes } from "@/components/ui";
 
@@ -94,10 +95,11 @@ export default async function GestaoPage() {
     migracaoPendente = true;
   }
 
-  const ativos = clientes.filter((c) => c.status === "ativo");
+  // só o cliente ativo entra nas contas; pausado (stand by) e quem saiu ficam de fora
+  const ativos = clientes.filter(contaNaBase);
   const atencao = ativos.filter((c) => c.pedeAtencao);
   const semDossie = ativos.filter((c) => !comDossie.has(c.id));
-  const semAssessor = clientes.filter((c) => !c.assessorId && c.status !== "saiu");
+  const semAssessor = ativos.filter((c) => !c.assessorId);
 
   const carteiras = assessores
     .map((a) => {
@@ -126,8 +128,7 @@ export default async function GestaoPage() {
   if (leitura?.ok) {
     const feitas = feitasNoMes(leitura.reunioes, clientes, mesAtual);
     const nomeDaPessoa = new Map(pessoas.map((p) => [p.id, p.nome]));
-    const linhas = clientes
-      .filter((c) => c.status !== "saiu")
+    const linhas = ativos
       .map((c) => {
         const ids = feitas.get(c.id) ?? [];
         return {

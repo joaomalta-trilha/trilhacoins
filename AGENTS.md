@@ -27,6 +27,13 @@ Regras do Hub, além das do Coins abaixo:
 - Dossiê: o assessor vê os clientes da própria carteira e os liberados pela
   diretoria (`dossie_liberacoes` ou `clientes.dossie_aberto_a_todos`).
   A regra está em `pode_ver_cliente()` (migration 0007).
+- Nota de exigência da carteira (os 7 critérios): só a gestão vê. Na
+  visão do assessor ela não é desenhada nem enviada ao navegador; capítulo
+  da Trilha pode ser "só gestão" (`conteudos.so_gestao`, RLS na migration
+  0013).
+- Contas de clientes (base ativa, carteira, reuniões do mês, exigência)
+  consideram só o status `ativo`: `contaNaBase()` em
+  `src/lib/hub/central-clientes.ts`. Pausado é o "stand by" do ClickUp.
 - Regras puras do Hub ficam em `src/lib/hub/` com teste ao lado; o banco só
   é acessado por `src/lib/data/hub.ts` e `src/lib/data/repo.ts`.
 - Migrations novas: idempotentes e aditivas — a diretoria roda no SQL

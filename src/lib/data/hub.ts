@@ -540,6 +540,8 @@ export interface ConteudoRow {
   resumo: string | null;
   corpoMd: string;
   publicado: boolean;
+  /** só diretoria e coordenação leem (migration 0013); o assessor nem recebe a linha */
+  soGestao: boolean;
   atualizadoEm: string;
 }
 
@@ -553,6 +555,8 @@ interface ConteudoDB {
   resumo: string | null;
   corpo_md: string;
   publicado: boolean;
+  /** ausente até a migration 0013 rodar */
+  so_gestao?: boolean | null;
   atualizado_em: string;
 }
 
@@ -567,6 +571,7 @@ function paraConteudo(r: ConteudoDB): ConteudoRow {
     resumo: r.resumo,
     corpoMd: r.corpo_md,
     publicado: r.publicado,
+    soGestao: r.so_gestao === true,
     atualizadoEm: r.atualizado_em,
   };
 }
@@ -592,7 +597,14 @@ export const obterConteudo = cache(async function obterConteudo(slug: string): P
 
 export async function salvarConteudo(
   id: string,
-  patch: { titulo?: string; resumo?: string | null; etapa?: string | null; corpoMd?: string; publicado?: boolean }
+  patch: {
+    titulo?: string;
+    resumo?: string | null;
+    etapa?: string | null;
+    corpoMd?: string;
+    publicado?: boolean;
+    soGestao?: boolean;
+  }
 ): Promise<void> {
   const supabase = await createClient();
   const db: Record<string, unknown> = {};
@@ -601,6 +613,7 @@ export async function salvarConteudo(
   if (patch.etapa !== undefined) db.etapa = patch.etapa;
   if (patch.corpoMd !== undefined) db.corpo_md = patch.corpoMd;
   if (patch.publicado !== undefined) db.publicado = patch.publicado;
+  if (patch.soGestao !== undefined) db.so_gestao = patch.soGestao;
   const { data, error } = await supabase.from("conteudos").update(db).eq("id", id).select("id");
   lancarSeErro(error);
   if (!data?.length) throw new Error("Sem permissão para editar este conteúdo.");

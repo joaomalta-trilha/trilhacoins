@@ -2,6 +2,7 @@ import type { ContextoHub } from "@/lib/hub/contexto";
 import { type ClienteRow, MigracaoPendenteError, listarClientes, obterDossiesDe } from "@/lib/data/hub";
 import { buscarReunioes } from "@/lib/data/clickup";
 import { agoraEmMaceio, montarRotina } from "@/lib/hub/rotina";
+import { contaNaBase } from "@/lib/hub/central-clientes";
 import {
   contarClientesComReuniao,
   mesDaTela,
@@ -41,7 +42,8 @@ export async function AssessoriaDoAssessor({ ctx, pedido }: { ctx: ContextoHub; 
     if (!(e instanceof MigracaoPendenteError)) throw e;
     migracaoPendente = true;
   }
-  const carteira = visiveis.filter((c) => alvo && c.assessorId === alvo.id && c.status !== "saiu");
+  // rotina e reuniões contam só o cliente ativo; pausado (stand by) fica de fora
+  const carteira = visiveis.filter((c) => alvo && c.assessorId === alvo.id && contaNaBase(c));
 
   const [dossies, leitura] = await Promise.all([
     migracaoPendente ? Promise.resolve(new Map<string, string>()) : obterDossiesDe(carteira.map((c) => c.id)),
