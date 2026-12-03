@@ -316,6 +316,30 @@ export function feitasNoMes(
   return new Map([...porCliente].map(([id, rs]) => [id, rs.map((r) => r.id)]));
 }
 
+/**
+ * A conta do cartão de reuniões num período (de `inicio` até antes de
+ * `fim`): clientes com pelo menos uma reunião feita nele e as reuniões
+ * feitas, cada uma uma vez (a de um grupo vale para mais de um cliente).
+ * Num mês só, dá o mesmo que contarClientesComReuniao.
+ */
+export function contarReunioesNoPeriodo(
+  porCliente: Map<string, Reuniao[]>,
+  clientes: { id: string }[],
+  periodo: { inicio: number; fim: number }
+): ContaDoGrupo {
+  const feitas = new Set<string>();
+  let comReuniao = 0;
+  for (const c of clientes) {
+    const doPeriodo = (porCliente.get(c.id) ?? []).filter((r) => {
+      const quando = r.data ? Date.parse(r.data) : NaN;
+      return r.situacao === "realizada" && quando >= periodo.inicio && quando < periodo.fim;
+    });
+    if (doPeriodo.length > 0) comReuniao++;
+    for (const r of doPeriodo) feitas.add(r.id);
+  }
+  return { comReuniao, clientes: clientes.length, reunioes: feitas.size };
+}
+
 export interface LinhaAgrupavel {
   nome: string;
   assessorId: string | null;

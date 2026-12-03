@@ -17,6 +17,7 @@ import {
   podeOcultar,
   podeRegistrar,
   porAssessor,
+  registradasNoPeriodo,
   resumirOportunidades,
   rotuloDoStatus,
   semOcultas,
@@ -264,6 +265,19 @@ describe("leitura de volta e contas", () => {
       op("2026-10-20T12:00:00Z", "done"),
     ];
     expect(resumirOportunidades(ops, "2026-11")).toEqual({ noMes: 2, andamento: 1, fechadas: 1, encerradas: 1, total: 3 });
+  });
+
+  it("conta as registradas no período pela data de criação", () => {
+    const ops = [
+      op("2026-10-20T12:00:00Z", "open"),
+      op("2026-11-03T12:00:00Z", "open"),
+      // 01/12 às 01h em UTC ainda é 30/11 em Maceió
+      op("2026-12-01T01:00:00Z", "closed"),
+    ];
+    const novembro = { inicio: Date.UTC(2026, 10, 1, 3), fim: Date.UTC(2026, 11, 1, 3) };
+    const trimestre = { inicio: Date.UTC(2026, 9, 1, 3), fim: Date.UTC(2027, 0, 1, 3) };
+    expect(registradasNoPeriodo(ops, novembro)).toBe(2);
+    expect(registradasNoPeriodo(ops, trimestre)).toBe(3);
   });
 
   it("liga a oportunidade aos clientes da tela pela opção, as mais novas primeiro", () => {

@@ -28,12 +28,14 @@ import {
 import { obterPainelAssessor } from "@/lib/data/repo";
 import { type LeituraTarefas, buscarOportunidades, buscarReunioes, buscarTarefasDoAssessor } from "@/lib/data/clickup";
 import { contaNaBase } from "@/lib/hub/central-clientes";
-import { type TarefaDoAssessor, faixaDaMeta, limitesDoMes, medirTarefas } from "@/lib/hub/tarefas";
+import { OPCOES_DE_PERIODO, lerChavePeriodo, montarPeriodo } from "@/lib/hub/periodo";
+import { type TarefaDoAssessor, faixaDaMeta, medirTarefas, rotuloPct } from "@/lib/hub/tarefas";
 import { metaPorCodigo } from "@/lib/trilhacoins";
-import { resumirOportunidades, semOcultas, vincularOportunidades } from "@/lib/hub/oportunidades";
+import { registradasNoPeriodo, resumirOportunidades, semOcultas, vincularOportunidades } from "@/lib/hub/oportunidades";
 import { paraFazerDoAssessor } from "@/lib/hub/inicio";
 import {
   contarClientesComReuniao,
+  contarReunioesNoPeriodo,
   mesDe,
   montarLinhasDeReunioes,
   nomeDoMes,
@@ -41,8 +43,9 @@ import {
   vencidasDoMes,
 } from "@/lib/hub/reunioes";
 import { agoraEmMaceio, montarRotina, ritosDoDia } from "@/lib/hub/rotina";
-import { primeiroNome } from "@/lib/hub/texto";
+import { capitalizar, primeiroNome } from "@/lib/hub/texto";
 import { AvisoMigracao, Cena, Faixa, Ic, PaginaTopo, Seta } from "@/components/hub/basicos";
+import { EsperaDoLink } from "@/components/hub/espera-do-link";
 import { SeletorVerComo } from "@/components/hub/ver-como";
 import { Barra, fmt } from "@/components/ui";
 
@@ -139,14 +142,19 @@ function CartaoAtencao({ clientes }: { clientes: ClienteRow[] }) {
  * WhatsApp (SLA e contato proativo, quando o número estiver conectado),
  * reuniões, carteira, coins e oportunidades; na faixa escura, o que pede
  * ação agora e as tarefas vencidas. A rotina da semana fica na Assessoria.
+ *
+ * O filtro de período (?periodo=) muda só os cartões com o período no
+ * título (atrasadas, adiadas, reuniões, oportunidades); o resto é o
+ * retrato de agora.
  */
-export default async function InicioPage() {
+export default async function InicioPage({ searchParams }: { searchParams: Promise<{ periodo?: string | string[] }> }) {
   const ctx = await obterContexto();
   if (!ctx) redirect("/");
   if (ctx.modo === "gestao") redirect("/gestao");
 
   const alvo = ctx.assessorAlvo;
   const agora = new Date();
+  const periodo = montarPeriodo(lerChavePeriodo((await searchParams).periodo), agora);
   const { saudacao, diaUtil, rotuloDia } = agoraEmMaceio(agora);
   const ehOProprio = ctx.sessao.papel === "assessor";
   const nomeNaTela = ehOProprio ? primeiroNome(ctx.sessao.nome) : alvo ? primeiroNome(alvo.nome) : "";
@@ -168,13 +176,13 @@ export default async function InicioPage() {
   const lerTarefas = async (): Promise<LeituraTarefas | null> => {
     if (!alvo || migracaoPendente) return null;
     const clickupUserId = await clickupDoAssessor(alvo.id).catch(() => null);
-    return buscarTarefasDoAssessor({ nome: alvo.nome, clickupUserId }, agora);
+    return buscarTarefasDoAssessor({ nome: alvo.nome, clickupUserId }, periodo, agora);
   };
 
   const [painel, dossies, leitura, oportunidades, ocultas, leituraTarefas] = await Promise.all([
     alvo ? obterPainelAssessor(alvo.id).catch(() => undefined) : Promise.resolve(undefined),
     migracaoPendente ? Promise.resolve(new Map<string, string>()) : obterDossiesDe(clientes.map((c) => c.id)),
-    alvo && !migracaoPendente ? buscarReunioes(agora) : Promise.resolve(null),
+    alvo && !migracaoPendente ? buscarReunioes(agora, periodo.inicio) : Promise.resolve(null),
     alvo && !migracaoPendente ? buscarOportunidades() : Promise.resolve(null),
     alvo && !migracaoPendente
       ? listarOportunidadesOcultas().catch(() => new Set<string>())
@@ -186,15 +194,17 @@ export default async function InicioPage() {
   const eventos = leituraTarefas?.ok
     ? await listarEventosDeTarefas(leituraTarefas.tarefas.map((t) => t.id)).catch(() => null)
     : null;
-  const tarefas = leituraTarefas?.ok ? medirTarefas({ tarefas: leituraTarefas.tarefas, agora, eventos }) : null;
+  const tarefas = leituraTarefas?.ok ? medirTarefas({ tarefas: leituraTarefas.tarefas, agora, eventos, periodo }) : null;
   const avisoTarefas = avisoDasTarefas(leituraTarefas, ehOProprio);
-  const faixa34 = tarefas?.pctNoPrazo != null ? faixaDaMeta(metaPorCodigo("3.4"), tarefas.pctNoPrazo) : null;
+  // a meta 3.4 do Coins é mensal: a faixa só vale para um mês
+  const faixa34 =
+    periodo.mensal && tarefas?.pctNoPrazo != null ? faixaDaMeta(metaPorCodigo("3.4"), tarefas.pctNoPrazo) : null;
   const vencidasNaLista = tarefas?.vencidasAbertas.slice(0, 8) ?? [];
   const semDataNaLista = tarefas?.semVencimento.slice(0, 6) ?? [];
   const foraDaLista =
     (tarefas?.vencidasAbertas.length ?? 0) + (tarefas?.semVencimento.length ?? 0) - vencidasNaLista.length - semDataNaLista.length;
-  const adiadasDesde =
-    tarefas?.adiadas?.desde && tarefas.adiadas.desde >= limitesDoMes(agora).inicio ? diaMes(tarefas.adiadas.desde) : null;
+  const adiadas = tarefas?.adiadas ?? null;
+  const periodoJaAcabou = periodo.fim <= agora.getTime();
 
   const pedemAtencao = clientes
     .filter((c) => c.pedeAtencao)
@@ -217,12 +227,16 @@ export default async function InicioPage() {
   const conta = contarClientesComReuniao(linhas);
   const vencidas = vencidasDoMes(porCliente, clientes, mes);
   const itens = paraFazerDoAssessor({ vencidas, linhas, ritosHoje: hoje, diaUtil, nomeDoMes: nomeMes });
-  const pctReunioes = conta.clientes ? Math.round((conta.comReuniao / conta.clientes) * 100) : 0;
-  const upsell = oportunidades?.ok
-    ? resumirOportunidades(
-        vincularOportunidades(semOcultas(oportunidades.oportunidades, ocultas), clientes).map((l) => l.oportunidade),
-        mes
-      )
+  // o cartão de reuniões segue o período; o texto do topo e o "Para fazer" ficam no mês de hoje
+  const contaPeriodo = contarReunioesNoPeriodo(porCliente, clientes, periodo);
+  const pctReunioes = contaPeriodo.clientes ? Math.round((contaPeriodo.comReuniao / contaPeriodo.clientes) * 100) : 0;
+  const linkReunioes =
+    periodo.chave === "mes-anterior" ? `/assessoria?mes=${mesDe(new Date(periodo.inicio))}#reunioes` : "/assessoria#reunioes";
+  const dasMinhas = oportunidades?.ok
+    ? vincularOportunidades(semOcultas(oportunidades.oportunidades, ocultas), clientes).map((l) => l.oportunidade)
+    : null;
+  const upsell = dasMinhas
+    ? { ...resumirOportunidades(dasMinhas, mes), noPeriodo: registradasNoPeriodo(dasMinhas, periodo) }
     : null;
 
   const resumoDoDia = [
@@ -270,6 +284,24 @@ export default async function InicioPage() {
           <h2 id="t-indicadores" className="sr-only">
             Indicadores da rotina e do Trilha Coins
           </h2>
+          <div className="periodo">
+            <nav className="pills sub-pills" aria-label="Período dos indicadores">
+              {OPCOES_DE_PERIODO.map((o) => (
+                <Link
+                  key={o.chave}
+                  href={o.chave === "mes" ? "/inicio" : `/inicio?periodo=${o.chave}`}
+                  className="pill"
+                  aria-current={o.chave === periodo.chave ? "page" : undefined}
+                  scroll={false}
+                  prefetch={false}
+                >
+                  {o.rotulo}
+                  <EsperaDoLink />
+                </Link>
+              ))}
+            </nav>
+            <span className="periodo-intervalo">{capitalizar(periodo.intervalo)}</span>
+          </div>
           <div className="grade6">
             <a href="#tarefas" className="card">
               <div className="card-hd">
@@ -279,24 +311,30 @@ export default async function InicioPage() {
                 <Seta />
               </div>
               <div className="card-t">
-                Tarefas atrasadas · {nomeMes}
+                Tarefas atrasadas · {periodo.nome}
                 <small>
-                  {tarefas?.pctNoPrazo != null && faixa34
-                    ? `${tarefas.pctNoPrazo}% no prazo, faixa de ${fmt(faixa34.coins)} coins na meta 3.4`
-                    : "entregas no prazo, a meta 3.4 do Coins"}
+                  {tarefas?.pctNoPrazo == null
+                    ? "entregas no prazo, a meta 3.4 do Coins"
+                    : `${rotuloPct(tarefas.doPeriodo - tarefas.atrasadas, tarefas.doPeriodo)}% no prazo${
+                        faixa34
+                          ? `, faixa de ${fmt(faixa34.coins)} coins na meta 3.4`
+                          : "; a meta 3.4 do Coins vale mês a mês"
+                      }`}
                 </small>
               </div>
               <div className="card-ft">
                 {tarefas ? (
                   tarefas.pctAtrasadas !== null ? (
                     <span className="num">
-                      {tarefas.pctAtrasadas}%
+                      {rotuloPct(tarefas.atrasadas, tarefas.doPeriodo)}%
                       <small>
-                        {tarefas.atrasadas} de {tarefas.doMes} no mês
+                        {tarefas.atrasadas} de {tarefas.doPeriodo} {periodo.noPeriodo}
                       </small>
                     </span>
                   ) : (
-                    <span className="num palavra">Nada venceu ainda</span>
+                    <span className="num palavra">
+                      {periodoJaAcabou ? `Nenhuma com prazo ${periodo.noPeriodo}` : "Nada venceu ainda"}
+                    </span>
                   )
                 ) : (
                   <span className="em-breve-rotulo">{avisoTarefas}</span>
@@ -311,22 +349,26 @@ export default async function InicioPage() {
                 </Ic>
               </div>
               <div className="card-t">
-                Tarefas adiadas · {nomeMes}
+                Tarefas adiadas · {periodo.nome}
                 <small>
-                  {adiadasDesde ? `prazo empurrado, contando desde ${adiadasDesde}` : "prazo empurrado com a tarefa aberta"}
+                  {adiadas?.cobertura === "parcial"
+                    ? `prazo empurrado, contando desde ${diaMes(adiadas.desde)}`
+                    : "prazo empurrado com a tarefa aberta"}
                 </small>
               </div>
               <div className="card-ft">
-                {tarefas?.adiadas ? (
-                  tarefas.adiadas.pct !== null ? (
+                {adiadas ? (
+                  adiadas.cobertura === "nenhuma" ? (
+                    <span className="em-breve-rotulo">O aviso do ClickUp começou a contar em {diaMes(adiadas.desde)}</span>
+                  ) : adiadas.pct !== null ? (
                     <span className="num">
-                      {tarefas.adiadas.pct}%
+                      {rotuloPct(adiadas.adiadas, adiadas.doPeriodo)}%
                       <small>
-                        {tarefas.adiadas.adiadas} de {tarefas.adiadas.doMes} no mês
+                        {adiadas.adiadas} de {adiadas.doPeriodo} {periodo.noPeriodo}
                       </small>
                     </span>
                   ) : (
-                    <span className="num palavra">Nenhuma no mês</span>
+                    <span className="num palavra">Nenhuma {periodo.noPeriodo}</span>
                   )
                 ) : (
                   <span className="em-breve-rotulo">
@@ -389,7 +431,7 @@ export default async function InicioPage() {
               </div>
             </div>
 
-            <Link href="/assessoria#reunioes" className="card">
+            <Link href={linkReunioes} className="card">
               <div className="card-hd">
                 <Ic ponto={vencidas.length > 0}>
                   <CalendarDays strokeWidth={1.6} />
@@ -397,14 +439,14 @@ export default async function InicioPage() {
                 <Seta />
               </div>
               <div className="card-t">
-                Reuniões · {nomeMes}
+                Reuniões · {periodo.nome}
                 <small>clientes com pelo menos uma reunião feita</small>
               </div>
               <div className="card-ft">
                 {leitura?.ok ? (
                   <span className="num">
-                    {conta.comReuniao}
-                    <small>de {plural(conta.clientes, "cliente", "clientes")}</small>
+                    {contaPeriodo.comReuniao}
+                    <small>de {plural(contaPeriodo.clientes, "cliente", "clientes")}</small>
                   </span>
                 ) : (
                   <span className="em-breve-rotulo">O ClickUp não respondeu agora</span>
@@ -482,15 +524,15 @@ export default async function InicioPage() {
                 <Seta />
               </div>
               <div className="card-t">
-                Oportunidades de upsell · {nomeMes}
+                Oportunidades de upsell · {periodo.nome}
                 <small>o cliente quer landing page ou audiovisual? registre aqui</small>
               </div>
               <div className="card-ft">
                 {upsell ? (
                   <span className="num">
-                    {upsell.noMes}
+                    {upsell.noPeriodo}
                     <small>
-                      {upsell.noMes === 1 ? "registrada" : "registradas"}
+                      {upsell.noPeriodo === 1 ? "registrada" : "registradas"}
                       {upsell.andamento ? ` · ${upsell.andamento} em andamento` : ""}
                     </small>
                   </span>

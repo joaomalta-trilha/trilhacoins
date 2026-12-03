@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Meta } from "@/lib/trilhacoins";
+import { montarPeriodo } from "./periodo";
 import {
   type TarefaDoAssessor,
   acharMembroPeloNome,
   contaComoTarefa,
   enxugarTarefaDoAssessor,
   faixaDaMeta,
-  limitesDoMes,
   medirTarefas,
   prazoFinal,
+  rotuloPct,
 } from "./tarefas";
 
 // Data sem hora chega do ClickUp às 4h de Maceió (7h UTC).
@@ -68,21 +69,27 @@ describe("prazos em Maceió", () => {
   it("o prazo vale até o fim do dia do vencimento", () => {
     expect(prazoFinal(venc(3))).toBe(Date.UTC(2026, 11, 4, 3, 0, 0) - 1);
   });
-
-  it("o mês vira à meia-noite de Maceió, não à de Londres", () => {
-    expect(limitesDoMes(new Date(em(1, 1))).inicio).toBe(Date.UTC(2026, 11, 1, 3));
-    expect(limitesDoMes(new Date(em(30, 23, 10))).inicio).toBe(Date.UTC(2026, 10, 1, 3));
-    expect(limitesDoMes(new Date(em(10, 12))).fim).toBe(Date.UTC(2027, 0, 1, 3));
-  });
 });
 
 describe("medirTarefas", () => {
   it("atrasadas: só o que já venceu ou foi concluído no mês", () => {
     const m = medirTarefas({ tarefas: TAREFAS, agora: AGORA, eventos: null });
-    expect(m.doMes).toBe(4); // a, b, c, f
+    expect(m.doPeriodo).toBe(4); // a, b, c, f
     expect(m.atrasadas).toBe(2); // a, c
     expect(m.pctAtrasadas).toBe(50);
     expect(m.pctNoPrazo).toBe(50);
+  });
+
+  it("atrasadas no período: o trimestre soma os meses, o mês anterior fica só com ele", () => {
+    const tri = medirTarefas({ tarefas: TAREFAS, agora: AGORA, eventos: null, periodo: montarPeriodo("trimestre", AGORA) });
+    expect(tri.doPeriodo).toBe(5); // a, b, c, f + g (novembro)
+    expect(tri.atrasadas).toBe(3); // a, c, g
+    expect(tri.pctAtrasadas).toBe(60);
+    const nov = medirTarefas({ tarefas: TAREFAS, agora: AGORA, eventos: null, periodo: montarPeriodo("mes-anterior", AGORA) });
+    expect(nov.doPeriodo).toBe(1); // g
+    expect(nov.pctAtrasadas).toBe(100);
+    // o que pede ação agora não depende do período
+    expect(nov.vencidasAbertas.map((t) => t.id)).toEqual(["g", "a"]);
   });
 
   it("lista as vencidas abertas de qualquer mês e as sem data", () => {
@@ -123,7 +130,31 @@ describe("medirTarefas", () => {
       },
     });
     // do mês: a, b, c, d, e, f, j (vencem em dezembro) + k (o prazo original era de dezembro)
-    expect(m.adiadas).toEqual({ doMes: 8, adiadas: 2, pct: 25, desde: em(3, 9) });
+    expect(m.adiadas).toEqual({ doPeriodo: 8, adiadas: 2, pct: 25, desde: em(3, 9), cobertura: "parcial" });
+  });
+
+  it("adiadas: o período que acabou antes do primeiro aviso fica sem conta", () => {
+    const eventos = { desde: em(3, 9), adiamentos: [], status: [] };
+    const nov = medirTarefas({ tarefas: TAREFAS, agora: AGORA, eventos, periodo: montarPeriodo("mes-anterior", AGORA) });
+    expect(nov.adiadas?.cobertura).toBe("nenhuma");
+    const antes = { desde: Date.UTC(2026, 10, 20, 12), adiamentos: [], status: [] };
+    expect(medirTarefas({ tarefas: TAREFAS, agora: AGORA, eventos: antes }).adiadas?.cobertura).toBe("toda");
+  });
+
+  it("adiadas: aviso ligado sem nenhum aviso recebido ainda conta a partir de agora", () => {
+    const m = medirTarefas({ tarefas: TAREFAS, agora: AGORA, eventos: { desde: null, adiamentos: [], status: [] } });
+    // vencem em dezembro: a, b, c, d, e, f
+    expect(m.adiadas).toEqual({ doPeriodo: 6, adiadas: 0, pct: 0, desde: AGORA.getTime(), cobertura: "parcial" });
+  });
+});
+
+describe("rotuloPct", () => {
+  it("arredonda sem esconder o pouco que existe", () => {
+    expect(rotuloPct(1, 220)).toBe("<1");
+    expect(rotuloPct(219, 220)).toBe(">99");
+    expect(rotuloPct(0, 5)).toBe("0");
+    expect(rotuloPct(5, 5)).toBe("100");
+    expect(rotuloPct(22, 1427)).toBe("2");
   });
 });
 

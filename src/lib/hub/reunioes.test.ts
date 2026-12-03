@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   agruparPorSquad,
   contarClientesComReuniao,
+  contarReunioesNoPeriodo,
   feitasNoMes,
   mesDaTela,
   montarLinhasDeReunioes,
@@ -258,6 +259,27 @@ describe("reuniões feitas no mês, por cliente", () => {
     expect(feitas.get("c1")).toEqual(["2026-11-05-realizada"]);
     expect(feitas.get("c2")).toEqual(["2026-11-05-realizada"]);
     expect(feitas.has("c3")).toBe(false);
+  });
+});
+
+describe("reuniões no período do Início", () => {
+  it("clientes com reunião feita no período; a de um grupo conta uma vez", () => {
+    const rs = [
+      reuniao("2026-10-08", "realizada", OPCAO_A),
+      reuniao("2026-11-05", "realizada", OPCAO_A),
+      reuniao("2026-11-20", "agendada", OPCAO_B),
+      reuniao("2026-12-02", "realizada", OPCAO_B),
+    ];
+    const clientes = [
+      { id: "c1", clickupClienteOpcao: OPCAO_A },
+      { id: "c2", clickupClienteOpcao: OPCAO_A },
+      { id: "c3", clickupClienteOpcao: OPCAO_B },
+    ];
+    const { porCliente } = reunioesPorCliente(rs, clientes);
+    const novembro = { inicio: Date.UTC(2026, 10, 1, 3), fim: Date.UTC(2026, 11, 1, 3) };
+    expect(contarReunioesNoPeriodo(porCliente, clientes, novembro)).toEqual({ comReuniao: 2, clientes: 3, reunioes: 1 });
+    const trimestre = { inicio: Date.UTC(2026, 9, 1, 3), fim: Date.UTC(2027, 0, 1, 3) };
+    expect(contarReunioesNoPeriodo(porCliente, clientes, trimestre)).toEqual({ comReuniao: 3, clientes: 3, reunioes: 3 });
   });
 });
 

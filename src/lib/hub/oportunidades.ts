@@ -358,6 +358,14 @@ export function resumirOportunidades(
   return r;
 }
 
+/** Registradas no período (data de criação), de `inicio` até antes de `fim`. */
+export function registradasNoPeriodo(
+  ops: readonly Pick<OportunidadeEnxuta, "criadaEm">[],
+  periodo: { inicio: number; fim: number }
+): number {
+  return ops.filter((o) => o.criadaEm !== null && o.criadaEm >= periodo.inicio && o.criadaEm < periodo.fim).length;
+}
+
 export interface LinhaOportunidade<C> {
   oportunidade: OportunidadeEnxuta;
   clientes: C[];

@@ -767,6 +767,56 @@ a:focus-visible .go {
 .grade6 .card {
   min-height: 176px;
 }
+
+/* período dos indicadores (Início do assessor): pílulas + o intervalo por extenso */
+.periodo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 40px;
+}
+.periodo + .grade6 {
+  margin-top: 16px;
+  transition: opacity 0.3s var(--ease);
+}
+.periodo .pill {
+  position: relative;
+}
+.periodo-intervalo {
+  font-size: 13px;
+  color: var(--muted);
+}
+/* enquanto a página do período novo é montada: a pílula clicada pulsa e os cartões esmaecem */
+.espera-link {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: rgba(20, 20, 20, 0.1);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease);
+}
+.espera-link[data-pendente] {
+  opacity: 1;
+  animation: espera-pulso 0.9s var(--ease-io) infinite alternate;
+}
+@keyframes espera-pulso {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.periodo:has(.espera-link[data-pendente]) + .grade6 {
+  opacity: 0.45;
+}
+@media (max-width: 480px) {
+  .periodo .pill {
+    padding: 0 12px;
+  }
+}
 .grade-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

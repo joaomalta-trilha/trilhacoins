@@ -37,7 +37,11 @@ Regras do Hub, além das do Coins abaixo:
 - Tarefas do assessor no Início (atrasadas, adiadas, sem vencimento) vêm
   da API do ClickUp, pelas tarefas em que ele é responsável; as listas que
   não contam saem pelo nome (nunca ID do ClickUp no código). Regra em
-  `src/lib/hub/tarefas.ts`. Adiadas dependem dos avisos do ClickUp
+  `src/lib/hub/tarefas.ts`. O filtro de período do Início (`?periodo=`:
+  mês anterior, mês atual, trimestre e ano do calendário) está em
+  `src/lib/hub/periodo.ts`; a chave do ClickUp tem limite de 100
+  consultas por minuto para o Hub todo, então os meses fechados são lidos
+  numa consulta só e ficam 1 hora em cache. Adiadas dependem dos avisos do ClickUp
   (webhook → `/api/clickup/webhook` → `registrar_evento_clickup`, migration
   0014): a assinatura é conferida no banco, e o segredo do aviso fica só em
   `integracoes_segredos`, nunca no git nem na Vercel.

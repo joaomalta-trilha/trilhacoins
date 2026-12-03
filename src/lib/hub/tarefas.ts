@@ -1,4 +1,5 @@
 import type { FaixaPontuacao, Meta } from "@/lib/trilhacoins";
+import { FUSO_MACEIO, diaEmMaceio, limitesDoMes } from "./periodo";
 import { semAcento } from "./texto";
 
 // Tarefas do assessor no ClickUp, para o Início: atrasadas, adiadas e sem
@@ -64,24 +65,10 @@ export function contaComoTarefa(lista: string): boolean {
   return !LISTAS_FORA.some((parte) => nome.includes(parte));
 }
 
-// Maceió fica em UTC−3 o ano todo (sem horário de verão).
-const FUSO = 3 * 3_600_000;
-
-function diaLocal(instante: number): { a: number; m: number; d: number } {
-  const local = new Date(instante - FUSO);
-  return { a: local.getUTCFullYear(), m: local.getUTCMonth(), d: local.getUTCDate() };
-}
-
 /** Fim do dia do vencimento em Maceió: prazo vale até 23h59 daquele dia. */
 export function prazoFinal(vencimento: number): number {
-  const { a, m, d } = diaLocal(vencimento);
-  return Date.UTC(a, m, d + 1) + FUSO - 1;
-}
-
-/** Começo do mês (em Maceió) que contém o instante, e o do mês seguinte. */
-export function limitesDoMes(agora: Date): { inicio: number; fim: number } {
-  const { a, m } = diaLocal(agora.getTime());
-  return { inicio: Date.UTC(a, m, 1) + FUSO, fim: Date.UTC(a, m + 1, 1) + FUSO };
+  const { a, m, d } = diaEmMaceio(vencimento);
+  return Date.UTC(a, m, d + 1) + FUSO_MACEIO - 1;
 }
 
 /** Prazo empurrado: de quando para quando, e em que momento. */
@@ -106,9 +93,15 @@ export interface EventosDeTarefas {
   status: MudancaDeStatus[];
 }
 
+/**
+ * Quanto do período os avisos do ClickUp cobrem: todo, só a partir do
+ * primeiro aviso (parcial) ou nada (o período acabou antes do aviso).
+ */
+export type CoberturaDosAvisos = "toda" | "parcial" | "nenhuma";
+
 export interface MetricasDeTarefas {
-  /** tarefas do mês já decididas: o prazo passou ou foram concluídas */
-  doMes: number;
+  /** tarefas do período já decididas: o prazo passou ou foram concluídas */
+  doPeriodo: number;
   atrasadas: number;
   pctAtrasadas: number | null;
   /** o outro lado: entregas no prazo, a meta 3.4 do Coins */
@@ -118,7 +111,14 @@ export interface MetricasDeTarefas {
   /** abertas sem data */
   semVencimento: TarefaDoAssessor[];
   /** null: o aviso de mudança de prazo do ClickUp ainda não foi ligado */
-  adiadas: { doMes: number; adiadas: number; pct: number | null; desde: number | null } | null;
+  adiadas: {
+    doPeriodo: number;
+    adiadas: number;
+    pct: number | null;
+    /** de quando a conta vale: o primeiro aviso recebido ou, sem nenhum ainda, agora */
+    desde: number;
+    cobertura: CoberturaDosAvisos;
+  } | null;
 }
 
 // Tarefa recorrente: ao concluir, o próprio ClickUp empurra o prazo para a
@@ -128,27 +128,41 @@ const JANELA_RECORRENCIA = 10 * 60_000;
 const pct = (parte: number, todo: number) => (todo ? Math.round((parte / todo) * 100) : null);
 
 /**
+ * A porcentagem como aparece na tela: arredondada, sem esconder o pouco que
+ * existe (1 de 220 atrasada mostra "<1", não "0"; 219 de 220 no prazo
+ * mostra ">99", não "100").
+ */
+export function rotuloPct(parte: number, todo: number): string {
+  if (!todo) return "0";
+  const arredondado = Math.round((parte / todo) * 100);
+  if (arredondado === 0 && parte > 0) return "<1";
+  if (arredondado === 100 && parte < todo) return ">99";
+  return String(arredondado);
+}
+
+/**
  * As três contas do Início sobre as tarefas do assessor (já filtradas pelas
- * listas que contam).
+ * listas que contam), no período escolhido (sem período, o mês de agora).
  *
- * Atrasada: com vencimento neste mês, concluída depois do fim do dia do
+ * Atrasada: com vencimento no período, concluída depois do fim do dia do
  * prazo ou ainda aberta com o prazo vencido. A que vence hoje e segue
- * aberta ainda não entra na conta. Adiada: o prazo deste mês foi empurrado
- * para frente com a tarefa aberta; ela segue contando no mês do prazo
- * original, mesmo que agora vença depois.
+ * aberta ainda não entra na conta. Adiada: um prazo do período foi
+ * empurrado para frente com a tarefa aberta; ela segue contando no período
+ * do prazo original, mesmo que agora vença depois.
  */
 export function medirTarefas(args: {
   tarefas: TarefaDoAssessor[];
   agora: Date;
   eventos: EventosDeTarefas | null;
+  periodo?: { inicio: number; fim: number };
 }): MetricasDeTarefas {
   const { tarefas, agora, eventos } = args;
   const t0 = agora.getTime();
-  const { inicio, fim } = limitesDoMes(agora);
-  const noMes = (v: number | null): v is number => v !== null && v >= inicio && v < fim;
+  const { inicio, fim } = args.periodo ?? limitesDoMes(agora);
+  const noPeriodo = (v: number | null): v is number => v !== null && v >= inicio && v < fim;
 
   const decididas = tarefas.filter(
-    (t) => noMes(t.vencimento) && (t.concluida || prazoFinal(t.vencimento as number) < t0)
+    (t) => noPeriodo(t.vencimento) && (t.concluida || prazoFinal(t.vencimento as number) < t0)
   );
   const atrasadas = decididas.filter((t) => {
     const limite = prazoFinal(t.vencimento as number);
@@ -171,15 +185,22 @@ export function medirTarefas(args: {
     const conhecidas = new Set(tarefas.map((t) => t.id));
     const adiadasIds = new Set(
       eventos.adiamentos
-        .filter((a) => conhecidas.has(a.tarefaId) && a.depois > a.antes && noMes(a.antes) && !concluiuPerto(a))
+        .filter((a) => conhecidas.has(a.tarefaId) && a.depois > a.antes && noPeriodo(a.antes) && !concluiuPerto(a))
         .map((a) => a.tarefaId)
     );
-    const doMes = new Set([...tarefas.filter((t) => noMes(t.vencimento)).map((t) => t.id), ...adiadasIds]);
-    adiadas = { doMes: doMes.size, adiadas: adiadasIds.size, pct: pct(adiadasIds.size, doMes.size), desde: eventos.desde };
+    const doPeriodo = new Set([...tarefas.filter((t) => noPeriodo(t.vencimento)).map((t) => t.id), ...adiadasIds]);
+    const desde = eventos.desde ?? t0;
+    adiadas = {
+      doPeriodo: doPeriodo.size,
+      adiadas: adiadasIds.size,
+      pct: pct(adiadasIds.size, doPeriodo.size),
+      desde,
+      cobertura: desde >= fim ? "nenhuma" : desde > inicio ? "parcial" : "toda",
+    };
   }
 
   return {
-    doMes: decididas.length,
+    doPeriodo: decididas.length,
     atrasadas,
     pctAtrasadas: pct(atrasadas, decididas.length),
     pctNoPrazo: pct(decididas.length - atrasadas, decididas.length),
