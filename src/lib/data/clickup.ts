@@ -12,6 +12,14 @@ import {
   enxugarOportunidade,
   montarTarefa,
 } from "@/lib/hub/oportunidades";
+import {
+  type TarefaClickUpCrua,
+  type TarefaDoAssessor,
+  acharMembroPeloNome,
+  contaComoTarefa,
+  enxugarTarefaDoAssessor,
+  limitesDoMes,
+} from "@/lib/hub/tarefas";
 
 // Leitura do ClickUp (fase 3). Só o servidor fala com o ClickUp, com a
 // chave guardada na Vercel (CLICKUP_TOKEN); nenhuma tela chama a API
@@ -237,4 +245,99 @@ export async function criarOportunidadeNoClickUp(
   const criada = (await res.json().catch(() => ({}))) as { id?: string; url?: string };
   if (!criada.id) throw new Error("O ClickUp não confirmou a tarefa. Confira a lista do comercial antes de tentar de novo.");
   return { id: criada.id, nome: tarefa.name, url: criada.url ?? `https://app.clickup.com/t/${criada.id}` };
+}
+
+// ---------------------------------------------------------------
+// Tarefas do assessor (Início): atrasadas, adiadas e sem vencimento
+// ---------------------------------------------------------------
+//
+// Lê as tarefas em que o assessor é responsável, em toda a equipe: as
+// abertas (para as vencidas e as sem data) e as que vencem a partir do
+// começo do mês, inclusive concluídas (para a conta do mês). Em cache de
+// 10 minutos, por pessoa. A equipe e os membros mudam pouco: 1 hora.
+
+export const TAG_TAREFAS = "clickup-tarefas";
+
+export type LeituraTarefas =
+  | { ok: true; tarefas: TarefaDoAssessor[]; lidasEm: string }
+  | { ok: false; motivo: "sem-configuracao" | "sem-usuario" | "chave-recusada" | "falha"; detalhe?: string };
+
+const lerEquipe = unstable_cache(
+  async (): Promise<{ id: string; membros: { id: number; nome: string }[] }> => {
+    const res = await fetch(`${API}/team`, {
+      headers: { Authorization: chave() },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status === 401 || res.status === 403) throw new ErroClickUp("chave-recusada");
+    if (!res.ok) throw new ErroClickUp("falha", `o ClickUp respondeu ${res.status}`);
+    const corpo = (await res.json()) as {
+      teams?: { id: string | number; members?: { user?: { id?: number; username?: string | null } }[] }[];
+    };
+    const equipe = corpo.teams?.[0];
+    if (!equipe) throw new ErroClickUp("falha", "a chave não enxerga nenhuma equipe");
+    const membros = (equipe.members ?? []).flatMap((m) =>
+      m.user?.id && m.user.username ? [{ id: m.user.id, nome: m.user.username }] : []
+    );
+    return { id: String(equipe.id), membros };
+  },
+  ["clickup-equipe-v1"],
+  { revalidate: 3600 }
+);
+
+async function tarefasDaEquipe(equipe: string, filtros: Record<string, string>): Promise<TarefaClickUpCrua[]> {
+  const todas: TarefaClickUpCrua[] = [];
+  for (let pagina = 0; pagina < 20; pagina++) {
+    const q = new URLSearchParams({ ...filtros, page: String(pagina) });
+    const res = await fetch(`${API}/team/${encodeURIComponent(equipe)}/task?${q}`, {
+      headers: { Authorization: chave() },
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.status === 401 || res.status === 403) throw new ErroClickUp("chave-recusada");
+    if (!res.ok) throw new ErroClickUp("falha", `o ClickUp respondeu ${res.status}`);
+    const corpo = (await res.json()) as { tasks?: TarefaClickUpCrua[]; last_page?: boolean };
+    const lote = corpo.tasks ?? [];
+    todas.push(...lote);
+    if (corpo.last_page === true || lote.length < 100) break;
+  }
+  return todas;
+}
+
+const lerTarefasDoUsuario = unstable_cache(
+  async (equipe: string, usuario: number, desde: number): Promise<{ tarefas: TarefaDoAssessor[]; lidasEm: string }> => {
+    const base = { "assignees[]": String(usuario), subtasks: "true" };
+    const [abertas, doMes] = await Promise.all([
+      tarefasDaEquipe(equipe, { ...base, include_closed: "false" }),
+      tarefasDaEquipe(equipe, { ...base, include_closed: "true", due_date_gt: String(desde - 1) }),
+    ]);
+    const porId = new Map<string, TarefaDoAssessor>();
+    for (const crua of [...abertas, ...doMes]) {
+      const t = enxugarTarefaDoAssessor(crua);
+      if (contaComoTarefa(t.lista)) porId.set(t.id, t);
+    }
+    return { tarefas: [...porId.values()], lidasEm: new Date().toISOString() };
+  },
+  ["clickup-tarefas-v1"],
+  { revalidate: 600, tags: [TAG_TAREFAS] }
+);
+
+/**
+ * Tarefas do assessor no ClickUp. O usuário vem do "ID do ClickUp" em
+ * Usuários; sem ele, o Hub acha pelo nome entre os membros da equipe.
+ */
+export async function buscarTarefasDoAssessor(
+  pessoa: { nome: string; clickupUserId: number | null },
+  agora: Date = new Date()
+): Promise<LeituraTarefas> {
+  if (!process.env.CLICKUP_TOKEN?.trim()) return { ok: false, motivo: "sem-configuracao" };
+  try {
+    const equipe = await lerEquipe();
+    const usuario = pessoa.clickupUserId ?? acharMembroPeloNome(pessoa.nome, equipe.membros)?.id ?? null;
+    if (!usuario) return { ok: false, motivo: "sem-usuario" };
+    return { ok: true, ...(await lerTarefasDoUsuario(equipe.id, usuario, limitesDoMes(agora).inicio)) };
+  } catch (e) {
+    if (e instanceof ErroClickUp) return { ok: false, motivo: e.motivo, detalhe: e.message };
+    return { ok: false, motivo: "falha", detalhe: e instanceof Error ? e.message : String(e) };
+  }
 }

@@ -34,6 +34,13 @@ Regras do Hub, além das do Coins abaixo:
 - Contas de clientes (base ativa, carteira, reuniões do mês, exigência)
   consideram só o status `ativo`: `contaNaBase()` em
   `src/lib/hub/central-clientes.ts`. Pausado é o "stand by" do ClickUp.
+- Tarefas do assessor no Início (atrasadas, adiadas, sem vencimento) vêm
+  da API do ClickUp, pelas tarefas em que ele é responsável; as listas que
+  não contam saem pelo nome (nunca ID do ClickUp no código). Regra em
+  `src/lib/hub/tarefas.ts`. Adiadas dependem dos avisos do ClickUp
+  (webhook → `/api/clickup/webhook` → `registrar_evento_clickup`, migration
+  0014): a assinatura é conferida no banco, e o segredo do aviso fica só em
+  `integracoes_segredos`, nunca no git nem na Vercel.
 - Regras puras do Hub ficam em `src/lib/hub/` com teste ao lado; o banco só
   é acessado por `src/lib/data/hub.ts` e `src/lib/data/repo.ts`.
 - Migrations novas: idempotentes e aditivas — a diretoria roda no SQL

@@ -6,6 +6,7 @@ import type { Papel } from "@/lib/auth/sessao";
 import { createClient } from "@/lib/supabase/server";
 import { slugificar } from "@/lib/hub/texto";
 import { type NotasCriterios, lerNotasCriterios } from "@/lib/hub/exigencia";
+import type { EventosDeTarefas } from "@/lib/hub/tarefas";
 
 // Camada de dados do Hub (clientes, dossiês, liberações, conteúdos e
 // diretório de pessoas). Mesma regra do repo do Coins: quem decide o
@@ -663,4 +664,87 @@ export async function restaurarUsuario(usuarioId: string): Promise<void> {
   const supabase = await createClient();
   const { error } = await supabase.rpc("restaurar_usuario", { usuario_id_alvo: usuarioId });
   lancarSeErro(error);
+}
+
+// ---------------------------------------------------------------
+// Tarefas do ClickUp no Início (migration 0014)
+// ---------------------------------------------------------------
+
+/**
+ * "ID do ClickUp" da pessoa ligada ao assessor, em Usuários. O RLS só deixa
+ * ler a própria linha (e a diretoria, todas); sem acesso ou sem ID, volta
+ * null e o Hub acha a pessoa pelo nome entre os membros do ClickUp.
+ */
+export const clickupDoAssessor = cache(async (assessorId: string): Promise<number | null> => {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("usuarios")
+    .select("clickup_user_id")
+    .eq("assessor_id", assessorId)
+    .not("clickup_user_id", "is", null)
+    .limit(1);
+  if (error) return null;
+  const valor = Number((data?.[0] as { clickup_user_id?: number | string | null } | undefined)?.clickup_user_id);
+  return Number.isFinite(valor) && valor > 0 ? valor : null;
+});
+
+interface EventoDB {
+  tarefa_id: string;
+  tipo: "prazo" | "status";
+  antes: string | null;
+  depois: string | null;
+  depois_tipo: string | null;
+  quando: string;
+}
+
+/**
+ * Mudanças de prazo e de status das tarefas, avisadas pelo ClickUp. Sem a
+ * migration 0014: null (o cartão de adiadas diz que ainda não começou a
+ * contar).
+ */
+export async function listarEventosDeTarefas(tarefaIds: string[]): Promise<EventosDeTarefas | null> {
+  const supabase = await createClient();
+  const primeiro = await supabase.from("clickup_eventos_tarefa").select("recebido_em").order("recebido_em").limit(1);
+  if (primeiro.error) {
+    if (faltaMigracao(primeiro.error)) return null;
+    throw new Error(primeiro.error.message);
+  }
+  const desdeTexto = (primeiro.data?.[0] as { recebido_em?: string } | undefined)?.recebido_em;
+  const eventos: EventosDeTarefas = { desde: desdeTexto ? Date.parse(desdeTexto) : null, adiamentos: [], status: [] };
+  const ids = [...new Set(tarefaIds)];
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await supabase
+      .from("clickup_eventos_tarefa")
+      .select("tarefa_id, tipo, antes, depois, depois_tipo, quando")
+      .in("tarefa_id", ids.slice(i, i + 150));
+    lancarSeErro(error);
+    for (const e of (data ?? []) as EventoDB[]) {
+      const quando = Date.parse(e.quando);
+      if (e.tipo === "prazo") {
+        const antes = Number(e.antes);
+        const depois = Number(e.depois);
+        if (e.antes && e.depois && Number.isFinite(antes) && Number.isFinite(depois)) {
+          eventos.adiamentos.push({ tarefaId: e.tarefa_id, antes, depois, quando });
+        }
+      } else {
+        eventos.status.push({ tarefaId: e.tarefa_id, quando, concluiu: e.depois_tipo === "done" || e.depois_tipo === "closed" });
+      }
+    }
+  }
+  return eventos;
+}
+
+export type ResultadoAviso = "gravado" | "assinatura-invalida" | "nao-configurado";
+
+/**
+ * Guarda um aviso do ClickUp (webhook). Quem confere a assinatura é o
+ * banco, com o segredo que só ele guarda: a rota não precisa de chave nova.
+ */
+export async function registrarEventoClickUp(corpo: string, assinatura: string | null): Promise<ResultadoAviso> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("registrar_evento_clickup", { corpo, assinatura: assinatura ?? "" });
+  if (!error) return "gravado";
+  if (error.code === "28000") return "assinatura-invalida";
+  if (faltaMigracao(error) || error.code === "P0001") return "nao-configurado";
+  throw new Error(error.message);
 }

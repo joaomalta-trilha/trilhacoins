@@ -4657,22 +4657,6 @@ table.tabela-reunioes.agrupada {
 .grade6 .card > [class^="sit-"] {
   margin-top: 12px;
 }
-/* oportunidades de upsell: o cartão ocupa duas colunas e convida a registrar */
-.grade6 .card-dupla {
-  grid-column: span 2;
-}
-.card-convite {
-  max-width: 38ch;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--muted);
-  text-align: right;
-}
-@media (max-width: 640px) {
-  .card-convite {
-    display: none;
-  }
-}
 .em-breve-rotulo {
   font-size: 12.5px;
   color: var(--muted);
