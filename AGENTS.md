@@ -34,17 +34,19 @@ Regras do Hub, além das do Coins abaixo:
 - Contas de clientes (base ativa, carteira, reuniões do mês, exigência)
   consideram só o status `ativo`: `contaNaBase()` em
   `src/lib/hub/central-clientes.ts`. Pausado é o "stand by" do ClickUp.
-- Tarefas do assessor no Início (atrasadas, adiadas, sem vencimento) vêm
-  da API do ClickUp, pelas tarefas em que ele é responsável; as listas que
-  não contam saem pelo nome (nunca ID do ClickUp no código). Regra em
+- Tarefas do assessor no Início (no prazo, adiadas, sem vencimento) vêm
+  da API do ClickUp, pelas tarefas em que ele é responsável, só nas listas
+  de entrega (Otimizações, Relatórios, Gestão das Campanhas, Trackeamento &
+  Integrações, ChatBot & Disparo e Designer), escolhidas pelo nome (nunca
+  ID do ClickUp no código). Adiada é a tarefa com a tag "adiado". Regra em
   `src/lib/hub/tarefas.ts`. O filtro de período do Início (`?periodo=`:
   mês anterior, mês atual, trimestre e ano do calendário) está em
   `src/lib/hub/periodo.ts`; a chave do ClickUp tem limite de 100
   consultas por minuto para o Hub todo, então os meses fechados são lidos
-  numa consulta só e ficam 1 hora em cache. Adiadas dependem dos avisos do ClickUp
-  (webhook → `/api/clickup/webhook` → `registrar_evento_clickup`, migration
-  0014): a assinatura é conferida no banco, e o segredo do aviso fica só em
-  `integracoes_segredos`, nunca no git nem na Vercel.
+  numa consulta só e ficam 1 hora em cache. A migration 0014 (avisos do
+  ClickUp por webhook) ficou sem uso quando as adiadas passaram para a tag;
+  `integracoes_segredos` continua no banco para os próximos avisos, com o
+  segredo só lá, nunca no git nem na Vercel.
 - Regras puras do Hub ficam em `src/lib/hub/` com teste ao lado; o banco só
   é acessado por `src/lib/data/hub.ts` e `src/lib/data/repo.ts`.
 - Migrations novas: idempotentes e aditivas — a diretoria roda no SQL

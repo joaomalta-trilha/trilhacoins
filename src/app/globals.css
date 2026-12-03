@@ -817,6 +817,20 @@ a:focus-visible .go {
     padding: 0 12px;
   }
 }
+/* no celular, com duas colunas, a legenda do número desce para a linha de baixo quando não cabe ao lado */
+@media (max-width: 640px) {
+  .grade6 .num {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 4px;
+    white-space: normal;
+  }
+  .grade6 .num small {
+    margin-left: 0;
+    white-space: nowrap;
+  }
+}
 .grade-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
-  AlarmClock,
   ArrowUpRight,
   Briefcase,
+  CalendarCheck,
   CalendarClock,
   CalendarDays,
   CalendarOff,
@@ -21,7 +21,6 @@ import {
   type ClienteRow,
   clickupDoAssessor,
   listarClientes,
-  listarEventosDeTarefas,
   listarOportunidadesOcultas,
   obterDossiesDe,
 } from "@/lib/data/hub";
@@ -138,13 +137,13 @@ function CartaoAtencao({ clientes }: { clientes: ClienteRow[] }) {
 
 /**
  * Início do assessor: o que importa para a rotina e para o Trilha Coins.
- * Tarefas do ClickUp (atrasadas, adiadas, sem vencimento), atendimento no
+ * Tarefas do ClickUp (no prazo, adiadas, sem vencimento), atendimento no
  * WhatsApp (SLA e contato proativo, quando o número estiver conectado),
  * reuniões, carteira, coins e oportunidades; na faixa escura, o que pede
  * ação agora e as tarefas vencidas. A rotina da semana fica na Assessoria.
  *
  * O filtro de período (?periodo=) muda só os cartões com o período no
- * título (atrasadas, adiadas, reuniões, oportunidades); o resto é o
+ * título (no prazo, adiadas, reuniões, oportunidades); o resto é o
  * retrato de agora.
  */
 export default async function InicioPage({ searchParams }: { searchParams: Promise<{ periodo?: string | string[] }> }) {
@@ -190,11 +189,8 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
     lerTarefas(),
   ]);
 
-  // atrasadas (o outro lado da meta 3.4), adiadas e sem vencimento
-  const eventos = leituraTarefas?.ok
-    ? await listarEventosDeTarefas(leituraTarefas.tarefas.map((t) => t.id)).catch(() => null)
-    : null;
-  const tarefas = leituraTarefas?.ok ? medirTarefas({ tarefas: leituraTarefas.tarefas, agora, eventos, periodo }) : null;
+  // no prazo (a meta 3.4), adiadas (tag "adiado") e sem vencimento, só nas listas de entrega
+  const tarefas = leituraTarefas?.ok ? medirTarefas({ tarefas: leituraTarefas.tarefas, agora, periodo }) : null;
   const avisoTarefas = avisoDasTarefas(leituraTarefas, ehOProprio);
   // a meta 3.4 do Coins é mensal: a faixa só vale para um mês
   const faixa34 =
@@ -203,7 +199,6 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
   const semDataNaLista = tarefas?.semVencimento.slice(0, 6) ?? [];
   const foraDaLista =
     (tarefas?.vencidasAbertas.length ?? 0) + (tarefas?.semVencimento.length ?? 0) - vencidasNaLista.length - semDataNaLista.length;
-  const adiadas = tarefas?.adiadas ?? null;
   const periodoJaAcabou = periodo.fim <= agora.getTime();
 
   const pedemAtencao = clientes
@@ -306,29 +301,27 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
             <a href="#tarefas" className="card">
               <div className="card-hd">
                 <Ic ponto={(tarefas?.vencidasAbertas.length ?? 0) > 0}>
-                  <AlarmClock strokeWidth={1.6} />
+                  <CalendarCheck strokeWidth={1.6} />
                 </Ic>
                 <Seta />
               </div>
               <div className="card-t">
-                Tarefas atrasadas · {periodo.nome}
+                Tarefas no prazo · {periodo.nome}
                 <small>
-                  {tarefas?.pctNoPrazo == null
-                    ? "entregas no prazo, a meta 3.4 do Coins"
-                    : `${rotuloPct(tarefas.doPeriodo - tarefas.atrasadas, tarefas.doPeriodo)}% no prazo${
-                        faixa34
-                          ? `, faixa de ${fmt(faixa34.coins)} coins na meta 3.4`
-                          : "; a meta 3.4 do Coins vale mês a mês"
-                      }`}
+                  {faixa34
+                    ? `faixa de ${fmt(faixa34.coins)} coins na meta 3.4 do Coins`
+                    : periodo.mensal
+                      ? "entregues até o dia do prazo, a meta 3.4 do Coins"
+                      : "entregues até o dia do prazo; a meta 3.4 vale mês a mês"}
                 </small>
               </div>
               <div className="card-ft">
                 {tarefas ? (
-                  tarefas.pctAtrasadas !== null ? (
+                  tarefas.pctNoPrazo !== null ? (
                     <span className="num">
-                      {rotuloPct(tarefas.atrasadas, tarefas.doPeriodo)}%
+                      {rotuloPct(tarefas.noPrazo, tarefas.decididas)}%
                       <small>
-                        {tarefas.atrasadas} de {tarefas.doPeriodo} {periodo.noPeriodo}
+                        {tarefas.noPrazo} de {tarefas.decididas} {periodo.noPeriodo}
                       </small>
                     </span>
                   ) : (
@@ -350,30 +343,22 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
               </div>
               <div className="card-t">
                 Tarefas adiadas · {periodo.nome}
-                <small>
-                  {adiadas?.cobertura === "parcial"
-                    ? `prazo empurrado, contando desde ${diaMes(adiadas.desde)}`
-                    : "prazo empurrado com a tarefa aberta"}
-                </small>
+                <small>com a tag adiado no ClickUp</small>
               </div>
               <div className="card-ft">
-                {adiadas ? (
-                  adiadas.cobertura === "nenhuma" ? (
-                    <span className="em-breve-rotulo">O aviso do ClickUp começou a contar em {diaMes(adiadas.desde)}</span>
-                  ) : adiadas.pct !== null ? (
+                {tarefas ? (
+                  tarefas.adiadas.pct !== null ? (
                     <span className="num">
-                      {rotuloPct(adiadas.adiadas, adiadas.doPeriodo)}%
+                      {rotuloPct(tarefas.adiadas.adiadas, tarefas.adiadas.doPeriodo)}%
                       <small>
-                        {adiadas.adiadas} de {adiadas.doPeriodo} {periodo.noPeriodo}
+                        {tarefas.adiadas.adiadas} de {tarefas.adiadas.doPeriodo} {periodo.noPeriodo}
                       </small>
                     </span>
                   ) : (
-                    <span className="num palavra">Nenhuma {periodo.noPeriodo}</span>
+                    <span className="num palavra">Nenhuma tarefa {periodo.noPeriodo}</span>
                   )
                 ) : (
-                  <span className="em-breve-rotulo">
-                    {tarefas ? "Começa a contar quando o aviso do ClickUp for ligado" : avisoTarefas}
-                  </span>
+                  <span className="em-breve-rotulo">{avisoTarefas}</span>
                 )}
               </div>
             </div>
@@ -595,7 +580,10 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
                 {tarefas.vencidasAbertas.length === 1 ? "vencida" : "vencidas"}
               </span>
             )}
-            <p>As abertas com o prazo vencido e as que estão sem data. Cada uma abre no ClickUp.</p>
+            <p>
+              As abertas com o prazo vencido e as que estão sem data, nas listas de entrega (otimizações, relatórios,
+              gestão das campanhas, trackeamento, chatbot e designer). Cada uma abre no ClickUp.
+            </p>
           </div>
           {!tarefas ? (
             <p className="vazio-escuro">{avisoTarefas}</p>

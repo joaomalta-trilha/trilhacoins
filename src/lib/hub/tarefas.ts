@@ -2,10 +2,9 @@ import type { FaixaPontuacao, Meta } from "@/lib/trilhacoins";
 import { FUSO_MACEIO, diaEmMaceio, limitesDoMes } from "./periodo";
 import { semAcento } from "./texto";
 
-// Tarefas do assessor no ClickUp, para o Início: atrasadas, adiadas e sem
-// vencimento. A regra vive aqui, testada; a leitura do ClickUp fica em
-// src/lib/data/clickup.ts e os avisos de mudança de prazo, no banco
-// (migration 0014).
+// Tarefas do assessor no ClickUp, para o Início: entregues no prazo,
+// adiadas e sem vencimento, só nas listas de entrega do assessor. A regra
+// vive aqui, testada; a leitura do ClickUp fica em src/lib/data/clickup.ts.
 
 /** O que o Hub guarda de cada tarefa: sem descrição, anexos nem campos. */
 export interface TarefaDoAssessor {
@@ -18,6 +17,8 @@ export interface TarefaDoAssessor {
   concluidaEm: number | null;
   /** vencimento no ClickUp (ms); data sem hora chega às 4h de Maceió */
   vencimento: number | null;
+  /** tem a tag "adiado", com que o time marca a tarefa que teve o prazo empurrado */
+  adiada: boolean;
 }
 
 /** A tarefa como a API do ClickUp devolve (só o que o Hub usa). */
@@ -30,12 +31,18 @@ export interface TarefaClickUpCrua {
   date_done?: string | null;
   date_closed?: string | null;
   list?: { id?: string; name?: string } | null;
+  tags?: { name?: string | null }[] | null;
 }
 
 function ms(v: string | null | undefined): number | null {
   if (v === null || v === undefined || v === "") return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+/** A tag que marca a tarefa adiada: "adiado" no ClickUp (vale também "adiada" e o plural). */
+export function ehTagDeAdiada(nome: string | null | undefined): boolean {
+  return /^adiad[ao]s?$/.test(semAcento(nome ?? "").trim().toLowerCase());
 }
 
 export function enxugarTarefaDoAssessor(t: TarefaClickUpCrua): TarefaDoAssessor {
@@ -49,20 +56,31 @@ export function enxugarTarefaDoAssessor(t: TarefaClickUpCrua): TarefaDoAssessor 
     concluida,
     concluidaEm: concluida ? (ms(t.date_done) ?? ms(t.date_closed)) : null,
     vencimento: ms(t.due_date),
+    adiada: (t.tags ?? []).some((tag) => ehTagDeAdiada(tag?.name)),
   };
 }
 
 /**
- * Listas que não contam como tarefa do assessor: reuniões (têm cartão
- * próprio), check-ins, OKRs e a produção de outros times (design,
- * audiovisual, landing page), cujo prazo depende de outra pessoa. Pelo
- * nome da lista, para não guardar ID do ClickUp no código.
+ * As listas de entrega do assessor, as únicas que entram na análise de
+ * tarefas do Início (no prazo, adiadas, sem vencimento e a lista da faixa
+ * escura): Otimizações, Relatórios, Gestão das Campanhas, Trackeamento &
+ * Integrações, ChatBot & Disparo e Designer. Reuniões, check-ins,
+ * feedback, boletos e o resto ficam de fora. Pelo nome da lista, para não
+ * guardar ID do ClickUp no código.
  */
-const LISTAS_FORA = ["reuni", "check-in", "checkin", "okr", "designer", "audio-visual", "audiovisual", "landing page"];
+const LISTAS_DA_ANALISE = [
+  "otimiza",
+  "relatorio",
+  "gestao das campanhas",
+  "trackeamento",
+  "traqueamento",
+  "chatbot",
+  "designer",
+];
 
 export function contaComoTarefa(lista: string): boolean {
   const nome = semAcento(lista).toLowerCase();
-  return !LISTAS_FORA.some((parte) => nome.includes(parte));
+  return LISTAS_DA_ANALISE.some((parte) => nome.includes(parte));
 }
 
 /** Fim do dia do vencimento em Maceió: prazo vale até 23h59 daquele dia. */
@@ -71,59 +89,20 @@ export function prazoFinal(vencimento: number): number {
   return Date.UTC(a, m, d + 1) + FUSO_MACEIO - 1;
 }
 
-/** Prazo empurrado: de quando para quando, e em que momento. */
-export interface Adiamento {
-  tarefaId: string;
-  antes: number;
-  depois: number;
-  quando: number;
-}
-
-/** Mudança de status avisada pelo ClickUp; `concluiu` quando foi para concluída. */
-export interface MudancaDeStatus {
-  tarefaId: string;
-  quando: number;
-  concluiu: boolean;
-}
-
-export interface EventosDeTarefas {
-  /** quando chegou o primeiro aviso do ClickUp (null: ainda nenhum) */
-  desde: number | null;
-  adiamentos: Adiamento[];
-  status: MudancaDeStatus[];
-}
-
-/**
- * Quanto do período os avisos do ClickUp cobrem: todo, só a partir do
- * primeiro aviso (parcial) ou nada (o período acabou antes do aviso).
- */
-export type CoberturaDosAvisos = "toda" | "parcial" | "nenhuma";
-
 export interface MetricasDeTarefas {
   /** tarefas do período já decididas: o prazo passou ou foram concluídas */
-  doPeriodo: number;
-  atrasadas: number;
-  pctAtrasadas: number | null;
-  /** o outro lado: entregas no prazo, a meta 3.4 do Coins */
+  decididas: number;
+  /** decididas concluídas até o fim do dia do prazo */
+  noPrazo: number;
+  /** a meta 3.4 do Coins: entregas no prazo sobre as decididas */
   pctNoPrazo: number | null;
   /** abertas com o prazo vencido, de qualquer mês: o que pede ação agora */
   vencidasAbertas: TarefaDoAssessor[];
   /** abertas sem data */
   semVencimento: TarefaDoAssessor[];
-  /** null: o aviso de mudança de prazo do ClickUp ainda não foi ligado */
-  adiadas: {
-    doPeriodo: number;
-    adiadas: number;
-    pct: number | null;
-    /** de quando a conta vale: o primeiro aviso recebido ou, sem nenhum ainda, agora */
-    desde: number;
-    cobertura: CoberturaDosAvisos;
-  } | null;
+  /** todas as tarefas com prazo no período (abertas ou concluídas) e, delas, as com a tag de adiada */
+  adiadas: { doPeriodo: number; adiadas: number; pct: number | null };
 }
-
-// Tarefa recorrente: ao concluir, o próprio ClickUp empurra o prazo para a
-// próxima vez. Isso não é adiamento.
-const JANELA_RECORRENCIA = 10 * 60_000;
 
 const pct = (parte: number, todo: number) => (todo ? Math.round((parte / todo) * 100) : null);
 
@@ -141,33 +120,30 @@ export function rotuloPct(parte: number, todo: number): string {
 }
 
 /**
- * As três contas do Início sobre as tarefas do assessor (já filtradas pelas
- * listas que contam), no período escolhido (sem período, o mês de agora).
+ * As contas do Início sobre as tarefas do assessor (já filtradas pelas
+ * listas da análise), no período escolhido (sem período, o mês de agora).
  *
- * Atrasada: com vencimento no período, concluída depois do fim do dia do
- * prazo ou ainda aberta com o prazo vencido. A que vence hoje e segue
- * aberta ainda não entra na conta. Adiada: um prazo do período foi
- * empurrado para frente com a tarefa aberta; ela segue contando no período
- * do prazo original, mesmo que agora vença depois.
+ * No prazo: das tarefas com vencimento no período que já foram decididas
+ * (concluídas, ou abertas com o prazo vencido), as concluídas até o fim do
+ * dia do prazo. A que vence hoje e segue aberta ainda não entra na conta.
+ * Adiadas: das tarefas com vencimento no período, abertas ou concluídas,
+ * as que têm a tag "adiado". O prazo que conta é o de agora no ClickUp.
  */
 export function medirTarefas(args: {
   tarefas: TarefaDoAssessor[];
   agora: Date;
-  eventos: EventosDeTarefas | null;
   periodo?: { inicio: number; fim: number };
 }): MetricasDeTarefas {
-  const { tarefas, agora, eventos } = args;
+  const { tarefas, agora } = args;
   const t0 = agora.getTime();
   const { inicio, fim } = args.periodo ?? limitesDoMes(agora);
   const noPeriodo = (v: number | null): v is number => v !== null && v >= inicio && v < fim;
 
-  const decididas = tarefas.filter(
-    (t) => noPeriodo(t.vencimento) && (t.concluida || prazoFinal(t.vencimento as number) < t0)
-  );
-  const atrasadas = decididas.filter((t) => {
-    const limite = prazoFinal(t.vencimento as number);
-    return t.concluida ? t.concluidaEm !== null && t.concluidaEm > limite : limite < t0;
-  }).length;
+  const doPeriodo = tarefas.filter((t) => noPeriodo(t.vencimento));
+  const decididas = doPeriodo.filter((t) => t.concluida || prazoFinal(t.vencimento as number) < t0);
+  const noPrazo = decididas.filter(
+    (t) => t.concluida && (t.concluidaEm === null || t.concluidaEm <= prazoFinal(t.vencimento as number))
+  ).length;
 
   const vencidasAbertas = tarefas
     .filter((t) => !t.concluida && t.vencimento !== null && prazoFinal(t.vencimento) < t0)
@@ -175,38 +151,15 @@ export function medirTarefas(args: {
   const semVencimento = tarefas
     .filter((t) => !t.concluida && t.vencimento === null)
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-
-  let adiadas: MetricasDeTarefas["adiadas"] = null;
-  if (eventos) {
-    const concluiuPerto = (a: Adiamento) =>
-      eventos.status.some(
-        (s) => s.tarefaId === a.tarefaId && s.concluiu && Math.abs(s.quando - a.quando) <= JANELA_RECORRENCIA
-      );
-    const conhecidas = new Set(tarefas.map((t) => t.id));
-    const adiadasIds = new Set(
-      eventos.adiamentos
-        .filter((a) => conhecidas.has(a.tarefaId) && a.depois > a.antes && noPeriodo(a.antes) && !concluiuPerto(a))
-        .map((a) => a.tarefaId)
-    );
-    const doPeriodo = new Set([...tarefas.filter((t) => noPeriodo(t.vencimento)).map((t) => t.id), ...adiadasIds]);
-    const desde = eventos.desde ?? t0;
-    adiadas = {
-      doPeriodo: doPeriodo.size,
-      adiadas: adiadasIds.size,
-      pct: pct(adiadasIds.size, doPeriodo.size),
-      desde,
-      cobertura: desde >= fim ? "nenhuma" : desde > inicio ? "parcial" : "toda",
-    };
-  }
+  const adiadas = doPeriodo.filter((t) => t.adiada).length;
 
   return {
-    doPeriodo: decididas.length,
-    atrasadas,
-    pctAtrasadas: pct(atrasadas, decididas.length),
-    pctNoPrazo: pct(decididas.length - atrasadas, decididas.length),
+    decididas: decididas.length,
+    noPrazo,
+    pctNoPrazo: pct(noPrazo, decididas.length),
     vencidasAbertas,
     semVencimento,
-    adiadas,
+    adiadas: { doPeriodo: doPeriodo.length, adiadas, pct: pct(adiadas, doPeriodo.length) },
   };
 }
 

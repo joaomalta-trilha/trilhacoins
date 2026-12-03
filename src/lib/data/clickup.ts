@@ -275,7 +275,7 @@ export async function criarOportunidadeNoClickUp(
 }
 
 // ---------------------------------------------------------------
-// Tarefas do assessor (Início): atrasadas, adiadas e sem vencimento
+// Tarefas do assessor (Início): no prazo, adiadas e sem vencimento
 // ---------------------------------------------------------------
 //
 // Lê as tarefas em que o assessor é responsável, em toda a equipe: as
@@ -342,7 +342,7 @@ const lerAbertasDoUsuario = unstable_cache(
     loteQueConta(
       await tarefasDaEquipe(equipe, { "assignees[]": String(usuario), subtasks: "true", include_closed: "false" })
     ),
-  ["clickup-tarefas-abertas-v1"],
+  ["clickup-tarefas-abertas-v2"],
   { revalidate: 600, tags: [TAG_TAREFAS] }
 );
 
@@ -360,13 +360,13 @@ async function tarefasNoIntervalo(equipe: string, usuario: number, inicio: numbe
 }
 
 // o mês de hoje (e o que vem depois dele) muda o dia todo: 10 minutos de cache
-const lerTarefasRecentes = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-recentes-v1"], {
+const lerTarefasRecentes = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-recentes-v2"], {
   revalidate: 600,
   tags: [TAG_TAREFAS],
 });
 
 // os meses que já acabaram mudam pouco (uma conclusão atrasada, um prazo corrigido): 1 hora de cache
-const lerTarefasDeMesesFechados = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-fechadas-v1"], {
+const lerTarefasDeMesesFechados = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-fechadas-v2"], {
   revalidate: 3600,
   tags: [TAG_TAREFAS],
 });
