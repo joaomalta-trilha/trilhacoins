@@ -36,10 +36,19 @@ Regras do Hub, além das do Coins abaixo:
   `src/lib/hub/central-clientes.ts`. Pausado é o "stand by" do ClickUp.
 - Tarefas do assessor no Início (no prazo, adiadas, sem vencimento) vêm
   da API do ClickUp, pelas tarefas em que ele é responsável, só nas listas
-  de entrega (Otimizações, Relatórios, Gestão das Campanhas, Trackeamento &
-  Integrações, ChatBot & Disparo e Designer), escolhidas pelo nome (nunca
-  ID do ClickUp no código). Adiada é a tarefa com a tag "adiado". Regra em
-  `src/lib/hub/tarefas.ts`. O filtro de período do Início (`?periodo=`:
+  de trabalho (Otimizações, Relatórios, Gestão das Campanhas, Trackeamento &
+  Integrações, ChatBot & Disparo, Designer, Check-in's e Onboarding &
+  Implantação), escolhidas pelo nome (nunca ID do ClickUp no código;
+  "Check-in's" com apóstrofo, para não pegar os check-ins da gestão).
+  Adiada é a tarefa com a tag "adiado". Regra em `src/lib/hub/tarefas.ts`.
+- Aba Assessores da gestão (`/assessores`): os mesmos indicadores do Início,
+  um assessor por linha, por squad (a coordenação da maioria dos clientes
+  ativos; sem cliente, o vínculo do Coins), com o filtro de período. Contas
+  em `src/lib/hub/assessores.ts`. As tarefas da equipe são lidas de uma vez
+  (`buscarTarefasDaEquipe` em `src/lib/data/clickup.ts`), mês a mês e com
+  calma (até ~80 consultas por minuto); o último mês fechado é relido por
+  dia e os anteriores por semana. Sem terminar a leitura, a tabela avisa e
+  se atualiza sozinha, sem mostrar porcentagem parcial. O filtro de período do Início (`?periodo=`:
   mês anterior, mês atual, trimestre e ano do calendário) está em
   `src/lib/hub/periodo.ts`; a chave do ClickUp tem limite de 100
   consultas por minuto para o Hub todo, então os meses fechados são lidos
@@ -117,6 +126,13 @@ subconjunto de assessores (tabela `coordenacoes_assessores`,
 por essa carteira via `pode_acessar_assessor(id)`. Diretoria continua
 sem restrição. Editável em Ajustes → Usuários (multi-seleção quando
 papel é coordenação).
+
+**Previsão de promoção na Equipe** (pedido de 04/12/2026): a tabela da
+gestão mostra a data provável do §6 (a mesma do painel do assessor) com os
+meses a 100% da base; `previsaoDePromocao` em `src/lib/trilhacoins/previsao.ts`.
+Acordo de promoção fora da régua (log `acordo_promocao_contratual`, com
+`de`, `para` e `a_partir_de`) entra no lugar quando chega antes; como o log
+só abre para a diretoria, a coordenação vê só a conta dos coins.
 
 O motor de cálculo (`src/lib/trilhacoins/`) é puro e cobre por teste
 todas as fórmulas do §6 do briefing — trate esse contrato como

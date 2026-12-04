@@ -31,9 +31,10 @@ describe("itens do menu", () => {
     expect(hrefs("assessor", "assessor")).toEqual(["/inicio", "/clientes", "/assessoria", "/trilha", "/coins", "/oportunidades"]);
   });
 
-  it("gestão tem a planilha de Clientes, as Reuniões, as carteiras em Assessoria e as oportunidades", () => {
+  it("gestão tem os Assessores, a planilha de Clientes, as Reuniões, as carteiras em Assessoria e as oportunidades", () => {
     expect(hrefs("coordenacao", "gestao")).toEqual([
       "/gestao",
+      "/assessores",
       "/clientes",
       "/reunioes",
       "/assessoria",

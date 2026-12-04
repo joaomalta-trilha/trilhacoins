@@ -342,7 +342,7 @@ const lerAbertasDoUsuario = unstable_cache(
     loteQueConta(
       await tarefasDaEquipe(equipe, { "assignees[]": String(usuario), subtasks: "true", include_closed: "false" })
     ),
-  ["clickup-tarefas-abertas-v2"],
+  ["clickup-tarefas-abertas-v3"],
   { revalidate: 600, tags: [TAG_TAREFAS] }
 );
 
@@ -360,13 +360,13 @@ async function tarefasNoIntervalo(equipe: string, usuario: number, inicio: numbe
 }
 
 // o mês de hoje (e o que vem depois dele) muda o dia todo: 10 minutos de cache
-const lerTarefasRecentes = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-recentes-v2"], {
+const lerTarefasRecentes = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-recentes-v3"], {
   revalidate: 600,
   tags: [TAG_TAREFAS],
 });
 
 // os meses que já acabaram mudam pouco (uma conclusão atrasada, um prazo corrigido): 1 hora de cache
-const lerTarefasDeMesesFechados = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-fechadas-v2"], {
+const lerTarefasDeMesesFechados = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-fechadas-v3"], {
   revalidate: 3600,
   tags: [TAG_TAREFAS],
 });
@@ -409,6 +409,204 @@ export async function buscarTarefasDoAssessor(
     for (const lote of lotes) for (const t of lote.tarefas) porId.set(t.id, t);
     const lidasEm = lotes.map((l) => l.lidasEm).sort()[0];
     return { ok: true, tarefas: [...porId.values()], lidasEm };
+  } catch (e) {
+    if (e instanceof ErroClickUp) return { ok: false, motivo: e.motivo, detalhe: e.message };
+    return { ok: false, motivo: "falha", detalhe: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+// ---------------------------------------------------------------
+// tarefas da equipe (aba Assessores da gestão)
+// ---------------------------------------------------------------
+//
+// A mesma leitura do Início, de todos os assessores de uma vez (o filtro
+// de responsáveis do ClickUp aceita vários): as abertas, o mês de hoje, os
+// meses do período que ainda virão e cada mês do período que já acabou,
+// um por um. A equipe tem perto de 1.300 tarefas por mês (13 páginas da
+// API; 60 consultas para o ano inteiro), e o limite de 100 consultas por
+// minuto é um só para o Hub todo. Por isso a leitura vai com calma: até
+// três páginas por vez e uma onda a cada 2,25 s, no máximo umas 80 por
+// minuto. O mês que acabou por último é relido uma vez por dia (ainda
+// recebe conclusão atrasada e tag); os mais antigos, uma vez por semana. A
+// data entra na chave do cache, para nunca disparar a releitura de todos
+// os meses juntos. O mês de hoje e as abertas: a cada 10 minutos. Se o
+// tempo da tela acabar antes de ler todos os meses, ela avisa o que falta
+// e se atualiza sozinha: o que já foi lido ficou no cache.
+
+const PAUSA_DA_ONDA = 2_250;
+const PAGINAS_POR_ONDA = 3;
+
+async function lerComCalma<T>(
+  lerPagina: (pagina: number) => Promise<{ itens: T[]; ultima: boolean }>,
+  maxPaginas: number
+): Promise<T[]> {
+  const todos: T[] = [];
+  let proxima = 0;
+  for (let onda = 1; proxima < maxPaginas; onda = PAGINAS_POR_ONDA) {
+    const comeco = Date.now();
+    const paginas = Array.from({ length: Math.min(onda, maxPaginas - proxima) }, (_, i) => proxima + i);
+    const lidas = await Promise.all(paginas.map(lerPagina));
+    for (const lida of lidas) {
+      todos.push(...lida.itens);
+      if (lida.ultima) return todos;
+    }
+    proxima += paginas.length;
+    const espera = PAUSA_DA_ONDA - (Date.now() - comeco);
+    if (espera > 0) await new Promise((r) => setTimeout(r, espera));
+  }
+  return todos;
+}
+
+async function tarefasDaEquipeComCalma(
+  equipe: string,
+  usuarios: number[],
+  filtros: Record<string, string>,
+  maxPaginas: number
+): Promise<TarefaClickUpCrua[]> {
+  return lerComCalma(async (pagina) => {
+    const q = new URLSearchParams({ ...filtros, page: String(pagina) });
+    for (const u of usuarios) q.append("assignees[]", String(u));
+    const res = await fetch(`${API}/team/${encodeURIComponent(equipe)}/task?${q}`, {
+      headers: { Authorization: chave() },
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.status === 401 || res.status === 403) throw new ErroClickUp("chave-recusada");
+    if (res.status === 429) throw new ErroClickUp("falha", "limite de consultas do ClickUp");
+    if (!res.ok) throw new ErroClickUp("falha", `o ClickUp respondeu ${res.status}`);
+    const corpo = (await res.json()) as { tasks?: TarefaClickUpCrua[]; last_page?: boolean };
+    const lote = corpo.tasks ?? [];
+    return { itens: lote, ultima: corpo.last_page === true || lote.length < 100 };
+  }, maxPaginas);
+}
+
+const lerAbertasDaEquipe = unstable_cache(
+  async (equipe: string, usuarios: number[]): Promise<LoteDeTarefas> =>
+    loteQueConta(await tarefasDaEquipeComCalma(equipe, usuarios, { subtasks: "true", include_closed: "false" }, 20)),
+  ["clickup-equipe-abertas-v1"],
+  { revalidate: 600, tags: [TAG_TAREFAS] }
+);
+
+async function tarefasDaEquipeNoIntervalo(
+  equipe: string,
+  usuarios: number[],
+  inicio: number,
+  fim: number
+): Promise<LoteDeTarefas> {
+  return loteQueConta(
+    await tarefasDaEquipeComCalma(
+      equipe,
+      usuarios,
+      { subtasks: "true", include_closed: "true", due_date_gt: String(inicio - 1), due_date_lt: String(fim) },
+      30
+    )
+  );
+}
+
+const lerEquipeNoMesDeHoje = unstable_cache(tarefasDaEquipeNoIntervalo, ["clickup-equipe-recentes-v1"], {
+  revalidate: 600,
+  tags: [TAG_TAREFAS],
+});
+
+// `frescor` só entra na chave: o dia (mês que acabou por último) ou a semana (os mais antigos)
+const lerEquipeNoMesFechado = unstable_cache(
+  async (equipe: string, usuarios: number[], inicio: number, fim: number, frescor: string): Promise<LoteDeTarefas> => {
+    void frescor;
+    return tarefasDaEquipeNoIntervalo(equipe, usuarios, inicio, fim);
+  },
+  ["clickup-equipe-mes-fechado-v1"],
+  { revalidate: 8 * 86_400, tags: [TAG_TAREFAS] }
+);
+
+/** Até quando a leitura de um mês fechado vale: o dia, para o último mês fechado; a semana, para os outros. */
+function frescorDoMes(mes: { inicio: number }, ultimoFechado: { inicio: number }, agora: Date): string {
+  const emMaceio = agora.getTime() - 3 * 3_600_000;
+  if (mes.inicio >= ultimoFechado.inicio) return new Date(emMaceio).toISOString().slice(0, 10);
+  return `semana-${Math.floor((emMaceio / 86_400_000 + 3) / 7)}`;
+}
+
+export type LeituraTarefasDaEquipe =
+  | {
+      ok: true;
+      tarefas: TarefaDoAssessor[];
+      /** usuário do ClickUp de cada assessor (null: não achado pelo nome nem em Usuários) */
+      usuarioDe: Record<string, number | null>;
+      lidasEm: string;
+      /** meses do período que ainda não deu tempo de ler (a conta do período fica para a próxima visita) */
+      mesesFaltando: number;
+    }
+  | { ok: false; motivo: "sem-configuracao" | "chave-recusada" | "falha"; detalhe?: string };
+
+/** Começo de cada mês (em Maceió) de `inicio` até antes de `fim`, do mais recente para o mais antigo. */
+function mesesEntre(inicio: number, fim: number): { inicio: number; fim: number }[] {
+  const meses: { inicio: number; fim: number }[] = [];
+  for (let m = limitesDoMes(new Date(inicio)); m.inicio < fim; m = limitesDoMes(new Date(m.fim))) {
+    meses.push({ inicio: m.inicio, fim: Math.min(m.fim, fim) });
+  }
+  return meses.reverse();
+}
+
+/**
+ * Tarefas de todos os assessores, para a aba Assessores: as abertas, as do
+ * mês de hoje, as dos meses do período que ainda virão e as dos meses que
+ * já acabaram, mês a mês e com calma (ver acima). `prazo` é quanto tempo a
+ * tela espera pelos meses que ainda não estão no cache.
+ */
+export async function buscarTarefasDaEquipe(
+  pessoas: { assessorId: string; nome: string; clickupUserId: number | null }[],
+  periodo: { inicio: number; fim: number },
+  agora: Date = new Date(),
+  prazo = 25_000
+): Promise<LeituraTarefasDaEquipe> {
+  if (!process.env.CLICKUP_TOKEN?.trim()) return { ok: false, motivo: "sem-configuracao" };
+  const comeco = Date.now();
+  try {
+    const equipe = await lerEquipe();
+    const usuarioDe: Record<string, number | null> = {};
+    for (const p of pessoas) {
+      usuarioDe[p.assessorId] = p.clickupUserId ?? acharMembroPeloNome(p.nome, equipe.membros)?.id ?? null;
+    }
+    const usuarios = [...new Set(Object.values(usuarioDe).filter((u): u is number => u !== null))].sort((a, b) => a - b);
+    if (usuarios.length === 0) {
+      return { ok: true, tarefas: [], usuarioDe, lidasEm: new Date().toISOString(), mesesFaltando: 0 };
+    }
+
+    const mesDeHoje = limitesDoMes(agora);
+    const lotes: LoteDeTarefas[] = [];
+    // as abertas e o mês de hoje valem para qualquer período; vêm primeiro
+    lotes.push(await lerAbertasDaEquipe(equipe.id, usuarios));
+    lotes.push(await lerEquipeNoMesDeHoje(equipe.id, usuarios, mesDeHoje.inicio, mesDeHoje.fim));
+    if (periodo.fim > mesDeHoje.fim) {
+      lotes.push(await lerEquipeNoMesDeHoje(equipe.id, usuarios, mesDeHoje.fim, periodo.fim));
+    }
+
+    const fechados = periodo.inicio < mesDeHoje.inicio ? mesesEntre(periodo.inicio, mesDeHoje.inicio) : [];
+    const ultimoFechado = limitesDoMes(new Date(mesDeHoje.inicio - 1));
+    let mesesFaltando = 0;
+    for (const [i, mes] of fechados.entries()) {
+      if (Date.now() - comeco > prazo) {
+        mesesFaltando = fechados.length - i;
+        break;
+      }
+      try {
+        lotes.push(
+          await lerEquipeNoMesFechado(equipe.id, usuarios, mes.inicio, mes.fim, frescorDoMes(mes, ultimoFechado, agora))
+        );
+      } catch (e) {
+        // o limite do ClickUp acabou no meio: o que já foi lido fica, o resto espera a próxima visita
+        if (e instanceof ErroClickUp && e.motivo === "falha" && lotes.length >= 2) {
+          mesesFaltando = fechados.length - i;
+          break;
+        }
+        throw e;
+      }
+    }
+
+    // a mesma tarefa pode vir nas abertas e no mês dela: fica a leitura do mês, que sabe se já foi concluída
+    const porId = new Map<string, TarefaDoAssessor>();
+    for (const lote of lotes) for (const t of lote.tarefas) porId.set(t.id, t);
+    const lidasEm = lotes.map((l) => l.lidasEm).sort()[0];
+    return { ok: true, tarefas: [...porId.values()], usuarioDe, lidasEm, mesesFaltando };
   } catch (e) {
     if (e instanceof ErroClickUp) return { ok: false, motivo: e.motivo, detalhe: e.message };
     return { ok: false, motivo: "falha", detalhe: e instanceof Error ? e.message : String(e) };

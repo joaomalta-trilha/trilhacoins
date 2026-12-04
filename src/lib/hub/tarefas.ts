@@ -2,9 +2,10 @@ import type { FaixaPontuacao, Meta } from "@/lib/trilhacoins";
 import { FUSO_MACEIO, diaEmMaceio, limitesDoMes } from "./periodo";
 import { semAcento } from "./texto";
 
-// Tarefas do assessor no ClickUp, para o Início: entregues no prazo,
-// adiadas e sem vencimento, só nas listas de entrega do assessor. A regra
-// vive aqui, testada; a leitura do ClickUp fica em src/lib/data/clickup.ts.
+// Tarefas do assessor no ClickUp, para o Início e para a aba Assessores da
+// gestão: entregues no prazo, adiadas e sem vencimento, só nas listas de
+// trabalho do assessor. A regra vive aqui, testada; a leitura do ClickUp
+// fica em src/lib/data/clickup.ts.
 
 /** O que o Hub guarda de cada tarefa: sem descrição, anexos nem campos. */
 export interface TarefaDoAssessor {
@@ -19,6 +20,8 @@ export interface TarefaDoAssessor {
   vencimento: number | null;
   /** tem a tag "adiado", com que o time marca a tarefa que teve o prazo empurrado */
   adiada: boolean;
+  /** usuários do ClickUp responsáveis pela tarefa (a leitura da equipe separa por eles) */
+  responsaveis: number[];
 }
 
 /** A tarefa como a API do ClickUp devolve (só o que o Hub usa). */
@@ -32,6 +35,7 @@ export interface TarefaClickUpCrua {
   date_closed?: string | null;
   list?: { id?: string; name?: string } | null;
   tags?: { name?: string | null }[] | null;
+  assignees?: { id?: number | string | null }[] | null;
 }
 
 function ms(v: string | null | undefined): number | null {
@@ -57,16 +61,22 @@ export function enxugarTarefaDoAssessor(t: TarefaClickUpCrua): TarefaDoAssessor 
     concluidaEm: concluida ? (ms(t.date_done) ?? ms(t.date_closed)) : null,
     vencimento: ms(t.due_date),
     adiada: (t.tags ?? []).some((tag) => ehTagDeAdiada(tag?.name)),
+    responsaveis: (t.assignees ?? []).flatMap((a) => {
+      const id = Number(a?.id);
+      return Number.isFinite(id) && id > 0 ? [id] : [];
+    }),
   };
 }
 
 /**
- * As listas de entrega do assessor, as únicas que entram na análise de
+ * As listas de trabalho do assessor, as únicas que entram na análise de
  * tarefas do Início (no prazo, adiadas, sem vencimento e a lista da faixa
  * escura): Otimizações, Relatórios, Gestão das Campanhas, Trackeamento &
- * Integrações, ChatBot & Disparo e Designer. Reuniões, check-ins,
- * feedback, boletos e o resto ficam de fora. Pelo nome da lista, para não
- * guardar ID do ClickUp no código.
+ * Integrações, ChatBot & Disparo, Designer, Check-in's e Onboarding &
+ * Implantação. Reuniões, feedback, boletos e o resto ficam de fora. Pelo
+ * nome da lista, para não guardar ID do ClickUp no código. "Check-in's"
+ * vai com o apóstrofo: a gestão tem outras listas de check-in (CS,
+ * produtos) que não são do assessor.
  */
 const LISTAS_DA_ANALISE = [
   "otimiza",
@@ -76,10 +86,12 @@ const LISTAS_DA_ANALISE = [
   "traqueamento",
   "chatbot",
   "designer",
+  "check-in's",
+  "onboarding",
 ];
 
 export function contaComoTarefa(lista: string): boolean {
-  const nome = semAcento(lista).toLowerCase();
+  const nome = semAcento(lista).toLowerCase().replace(/[’‘`´]/g, "'");
   return LISTAS_DA_ANALISE.some((parte) => nome.includes(parte));
 }
 

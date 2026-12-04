@@ -510,6 +510,26 @@ export const coordenacaoPorAssessor = cache(async (): Promise<Map<string, string
   return out;
 });
 
+/**
+ * As coordenadoras de cada assessor pelo vínculo do Coins (Gestão →
+ * Usuários), com id e nome. A aba Assessores usa para pôr no squad quem
+ * ainda não tem cliente ativo. Mesmo RLS de coordenacaoPorAssessor.
+ */
+export const coordenadorasDosAssessores = cache(async (): Promise<Map<string, { id: string; nome: string | null }[]>> => {
+  const supabase = await createClient();
+  const [vinculos, pessoas] = await Promise.all([
+    supabase.from("coordenacoes_assessores").select("usuario_id, assessor_id"),
+    diretorioPessoas(),
+  ]);
+  lancarSeErro(vinculos.error);
+  const nomeDe = new Map(pessoas.map((p) => [p.id, p.nome]));
+  const out = new Map<string, { id: string; nome: string | null }[]>();
+  for (const v of (vinculos.data ?? []) as { usuario_id: string; assessor_id: string }[]) {
+    out.set(v.assessor_id, [...(out.get(v.assessor_id) ?? []), { id: v.usuario_id, nome: nomeDe.get(v.usuario_id) ?? null }]);
+  }
+  return out;
+});
+
 export async function atualizarPessoa(
   usuarioId: string,
   patch: { nome?: string | null; cargo?: string | null; clickupUserId?: number | null; telefone?: string | null }
@@ -685,4 +705,25 @@ export const clickupDoAssessor = cache(async (assessorId: string): Promise<numbe
   if (error) return null;
   const valor = Number((data?.[0] as { clickup_user_id?: number | string | null } | undefined)?.clickup_user_id);
   return Number.isFinite(valor) && valor > 0 ? valor : null;
+});
+
+/**
+ * O "ID do ClickUp" de cada assessor que tem a pessoa ligada em Usuários,
+ * para a aba Assessores. Mesma regra de leitura de clickupDoAssessor: quem
+ * não vem aqui é achado pelo nome entre os membros do ClickUp.
+ */
+export const clickupDosAssessores = cache(async (): Promise<Map<string, number>> => {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("usuarios")
+    .select("assessor_id, clickup_user_id")
+    .not("assessor_id", "is", null)
+    .not("clickup_user_id", "is", null);
+  if (error) return new Map();
+  const ids = new Map<string, number>();
+  for (const linha of (data ?? []) as { assessor_id: string | null; clickup_user_id: number | string | null }[]) {
+    const valor = Number(linha.clickup_user_id);
+    if (linha.assessor_id && Number.isFinite(valor) && valor > 0 && !ids.has(linha.assessor_id)) ids.set(linha.assessor_id, valor);
+  }
+  return ids;
 });

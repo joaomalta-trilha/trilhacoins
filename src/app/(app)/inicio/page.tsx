@@ -189,7 +189,7 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
     lerTarefas(),
   ]);
 
-  // no prazo (a meta 3.4), adiadas (tag "adiado") e sem vencimento, só nas listas de entrega
+  // no prazo (a meta 3.4), adiadas (tag "adiado") e sem vencimento, só nas listas de trabalho do assessor
   const tarefas = leituraTarefas?.ok ? medirTarefas({ tarefas: leituraTarefas.tarefas, agora, periodo }) : null;
   const avisoTarefas = avisoDasTarefas(leituraTarefas, ehOProprio);
   // a meta 3.4 do Coins é mensal: a faixa só vale para um mês
@@ -581,8 +581,9 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
               </span>
             )}
             <p>
-              As abertas com o prazo vencido e as que estão sem data, nas listas de entrega (otimizações, relatórios,
-              gestão das campanhas, trackeamento, chatbot e designer). Cada uma abre no ClickUp.
+              As abertas com o prazo vencido e as que estão sem data, nas listas de trabalho (otimizações, relatórios,
+              gestão das campanhas, trackeamento, chatbot, designer, check-in&apos;s e onboarding). Cada uma abre no
+              ClickUp.
             </p>
           </div>
           {!tarefas ? (

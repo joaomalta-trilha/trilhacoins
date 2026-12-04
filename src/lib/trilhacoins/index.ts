@@ -8,3 +8,4 @@ export * from "./projecao";
 export * from "./metricas";
 export * from "./painel";
 export * from "./ranking";
+export * from "./previsao";

@@ -1,4 +1,5 @@
-import { BASE_MENSAL, ehCheckpoint } from "@/lib/trilhacoins";
+import { BASE_MENSAL, type PrevisaoDePromocao, ehCheckpoint } from "@/lib/trilhacoins";
+import { notaDaPrevisao } from "./previsao-promocao";
 import { fmt, rotuloMes } from "./ui";
 
 export function MetricaEscura({ rotulo, valor, nota }: { rotulo: string; valor: string; nota: string }) {
@@ -85,6 +86,7 @@ export function BlocoCheckpoint({
   mesesAtePromocao,
   checkpointProvavel,
   saldoSuficiente,
+  acordo,
 }: {
   proximoCheckpoint: string;
   projetadoNoCheckpoint: number;
@@ -92,6 +94,8 @@ export function BlocoCheckpoint({
   mesesAtePromocao: number | null;
   checkpointProvavel: string | null;
   saldoSuficiente: boolean;
+  /** acordo contratual que chega antes da projeção (só a diretoria lê o log de onde ele vem) */
+  acordo?: Extract<PrevisaoDePromocao, { tipo: "acordo" }> | null;
 }) {
   if (custoProximaTransicao === null) {
     return (
@@ -124,14 +128,21 @@ export function BlocoCheckpoint({
 
       <div className={`checkpoint-data${saldoSuficiente ? " ok" : ""}`}>
         <span>Data provável da promoção</span>
-        <b>
-          {checkpointProvavel ? rotuloMes(checkpointProvavel) : "—"}
-          {mesesAtePromocao !== null && (
-            <small>
-              {mesesAtePromocao} {mesesAtePromocao === 1 ? "mês" : "meses"} a 100% da base
-            </small>
-          )}
-        </b>
+        {acordo ? (
+          <b>
+            {rotuloMes(acordo.mes)}
+            <small>{notaDaPrevisao(acordo)}</small>
+          </b>
+        ) : (
+          <b>
+            {checkpointProvavel ? rotuloMes(checkpointProvavel) : "—"}
+            {mesesAtePromocao !== null && (
+              <small>
+                {mesesAtePromocao} {mesesAtePromocao === 1 ? "mês" : "meses"} a 100% da base
+              </small>
+            )}
+          </b>
+        )}
       </div>
     </div>
   );

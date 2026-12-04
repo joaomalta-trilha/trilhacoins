@@ -1,7 +1,15 @@
 import { notFound } from "next/navigation";
-import { BASE_MENSAL, METAS, rankingParaAssessor, requisitoMacroDoNivel } from "@/lib/trilhacoins";
+import {
+  type AcordoDePromocao,
+  BASE_MENSAL,
+  METAS,
+  previsaoDePromocao,
+  rankingParaAssessor,
+  requisitoMacroDoNivel,
+} from "@/lib/trilhacoins";
 import { obterSessao } from "@/lib/auth/sessao";
 import {
+  listarAcordosDePromocao,
   listarAssessoresAtivos,
   listarMesesRecentes,
   mesReferenciaPadrao,
@@ -28,7 +36,7 @@ export default async function AssessorPage({
   const { mes: mesParam } = await searchParams;
   const mes = mesParam ?? mesReferenciaPadrao();
 
-  const [sessao, assessores, painel, historico, detalheMes, ranking] = await Promise.all([
+  const [sessao, assessores, painel, historico, detalheMes, ranking, acordos] = await Promise.all([
     obterSessao(),
     listarAssessoresAtivos(),
     obterPainelAssessor(id),
@@ -38,9 +46,13 @@ export default async function AssessorPage({
     // (ex.: migration do banco ainda não rodada) não pode derrubar o
     // resto da página.
     obterRankingMes(mes).catch(() => []),
+    // Acordo contratual de promoção: vem do log, que só a diretoria lê.
+    listarAcordosDePromocao().catch((): Record<string, AcordoDePromocao> => ({})),
   ]);
 
   if (!painel) notFound();
+
+  const previsao = previsaoDePromocao({ ...painel, acordo: acordos[id] });
 
   const meses = listarMesesRecentes();
   const { podio, minhaPosicao } = rankingParaAssessor(ranking, id);
@@ -146,6 +158,7 @@ export default async function AssessorPage({
           mesesAtePromocao={painel.mesesAtePromocao}
           checkpointProvavel={painel.checkpointProvavel}
           saldoSuficiente={painel.aptoPorSaldo}
+          acordo={previsao.tipo === "acordo" ? previsao : null}
         />
         <RankingMes mes={mes} podio={podio} minhaPosicao={minhaPosicao} />
       </div>

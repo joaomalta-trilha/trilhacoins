@@ -369,7 +369,7 @@ function primeiroNome(nome: string): string {
 }
 
 /** O squad mais escrito entre os clientes do grupo; sem nenhum, o primeiro nome da coordenadora. */
-function rotuloDoSquad(linhas: LinhaAgrupavel[], coordenacao: string | null): string {
+export function rotuloDoSquad(linhas: Pick<LinhaAgrupavel, "squad">[], coordenacao: string | null): string {
   const conta = new Map<string, number>();
   for (const l of linhas) {
     const sq = l.squad?.trim();

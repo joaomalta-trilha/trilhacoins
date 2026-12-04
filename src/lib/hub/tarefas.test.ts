@@ -29,6 +29,7 @@ function tarefa(id: string, p: Partial<TarefaDoAssessor> = {}): TarefaDoAssessor
     concluidaEm: null,
     vencimento: null,
     adiada: false,
+    responsaveis: [],
     ...p,
   };
 }
@@ -46,7 +47,7 @@ const TAREFAS = [
 ];
 
 describe("contaComoTarefa", () => {
-  it("entram só as listas de entrega do assessor", () => {
+  it("entram só as listas de trabalho do assessor", () => {
     for (const lista of [
       "📈 Otimizações",
       "📊 Relatórios",
@@ -54,20 +55,23 @@ describe("contaComoTarefa", () => {
       "👨‍💻 Trackeamento & Integrações",
       "📲 ChatBot & Disparo",
       "🎨 Designer",
+      "▶️ Check-in's",
+      "▶️ Check-in’s",
+      "🚩 Onboarding & Implantação",
     ]) {
       expect(contaComoTarefa(lista)).toBe(true);
     }
   });
 
-  it("reuniões, check-ins, feedback, boletos e a produção de outros times ficam de fora", () => {
+  it("reuniões, feedback, boletos, a produção de outros times e os check-ins da gestão ficam de fora", () => {
     for (const lista of [
       "🗣️ Reuniões",
-      "▶️ Check-in's",
       "💬 Feedback",
       "🧾 Boleto & NF's",
       "🎥 Áudio-visual",
       "🖥️ Landing Page",
-      "🚩 Onboarding & Implantação",
+      "Check-in CS",
+      "Check-ins",
     ]) {
       expect(contaComoTarefa(lista)).toBe(false);
     }
@@ -92,8 +96,10 @@ describe("enxugarTarefaDoAssessor", () => {
       date_closed: "1796630000000",
       list: { name: "📊 Relatórios" },
       tags: [{ name: "cliente novo" }, { name: "adiado" }],
+      assignees: [{ id: 101 }, { id: "202" }, { id: null }],
     });
     expect(t).toMatchObject({ nome: "Relatório", concluida: true, concluidaEm: 1796630000000, vencimento: 1796626800000, adiada: true });
+    expect(t.responsaveis).toEqual([101, 202]);
     expect(t.url).toBe("https://app.clickup.com/t/x1");
     const sem = enxugarTarefaDoAssessor({ id: "x2", status: { type: "custom" }, due_date: null });
     expect(sem.concluida).toBe(false);

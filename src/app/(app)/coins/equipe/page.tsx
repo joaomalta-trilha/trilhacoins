@@ -1,7 +1,14 @@
 import Link from "next/link";
-import { BASE_MENSAL, ehCheckpoint, mesAtualChave } from "@/lib/trilhacoins";
+import {
+  type AcordoDePromocao,
+  BASE_MENSAL,
+  ehCheckpoint,
+  mesAtualChave,
+  previsaoDePromocao,
+} from "@/lib/trilhacoins";
 import { exigirGestao } from "@/lib/auth/sessao";
 import {
+  listarAcordosDePromocao,
   listarMesesRecentes,
   listarPaineisEquipe,
   mesReferenciaPadrao,
@@ -11,6 +18,7 @@ import {
 import { Barra, Card, Resumo, Tag, fmt, fmtPct, rotuloMes } from "@/components/ui";
 import { SeletorMes } from "@/components/seletor-mes";
 import { SituacaoPromocao } from "@/components/situacao-promocao";
+import { PrevisaoPromocao, temDataDePrevisao } from "@/components/previsao-promocao";
 
 export default async function EquipePage({
   searchParams,
@@ -25,16 +33,22 @@ export default async function EquipePage({
   const mesCorrenteReal = mesAtualChave(hoje);
   const ehCheckpointAgora = ehCheckpoint(mesCorrenteReal);
 
-  const [paineis, resumoMes, status] = await Promise.all([
+  const [paineis, resumoMes, status, acordos] = await Promise.all([
     listarPaineisEquipe(hoje),
     obterResumoMesEquipe(mes),
     statusDoMes(mes),
+    // Acordo contratual é um extra da previsão: se a leitura falhar, a
+    // tabela segue só com a régua de coins.
+    listarAcordosDePromocao().catch((): Record<string, AcordoDePromocao> => ({})),
   ]);
 
   const meses = listarMesesRecentes(14, hoje);
   const proximoCheckpointReal = paineis[0]?.proximoCheckpoint ?? mesCorrenteReal;
   const aptos = paineis.filter((p) => p.aptoPorSaldo);
-  const ranking = [...paineis].sort((a, b) => b.pctNivel - a.pctNivel);
+  const ranking = [...paineis]
+    .sort((a, b) => b.pctNivel - a.pctNivel)
+    .map((p) => ({ ...p, previsao: previsaoDePromocao({ ...p, acordo: acordos[p.assessorId] }) }));
+  const algumAcordo = ranking.some((p) => p.previsao.tipo === "acordo");
 
   const lancados = resumoMes.filter((r) => r.lancado).length;
   const totalMesEquipe = resumoMes.reduce((s, r) => s + r.totalMes, 0);
@@ -80,7 +94,7 @@ export default async function EquipePage({
                 <th style={{ textAlign: "right" }}>Saldo</th>
                 <th style={{ textAlign: "right" }}>Meta</th>
                 <th style={{ width: 190 }}>Progresso</th>
-                <th>Promoção possível</th>
+                <th>Previsão de promoção</th>
               </tr>
             </thead>
             <tbody>
@@ -120,15 +134,19 @@ export default async function EquipePage({
                     )}
                   </td>
                   <td>
-                    <SituacaoPromocao
-                      assessorId={p.assessorId}
-                      custoProximaTransicao={p.custoProximaTransicao}
-                      aptoPorSaldo={p.aptoPorSaldo}
-                      aptoParaPromover={p.aptoParaPromover}
-                      requisitoMacro={p.requisitoMacro}
-                      ehCheckpointAgora={ehCheckpointAgora}
-                      proximoCheckpointReal={proximoCheckpointReal}
-                    />
+                    {temDataDePrevisao(p.previsao) ? (
+                      <PrevisaoPromocao previsao={p.previsao} />
+                    ) : (
+                      <SituacaoPromocao
+                        assessorId={p.assessorId}
+                        custoProximaTransicao={p.custoProximaTransicao}
+                        aptoPorSaldo={p.aptoPorSaldo}
+                        aptoParaPromover={p.aptoParaPromover}
+                        requisitoMacro={p.requisitoMacro}
+                        ehCheckpointAgora={ehCheckpointAgora}
+                        proximoCheckpointReal={proximoCheckpointReal}
+                      />
+                    )}
                   </td>
                 </tr>
               ))}
@@ -138,8 +156,11 @@ export default async function EquipePage({
       </Card>
 
       <p className="nota-rodape" style={{ marginTop: 12 }}>
-        A data de promoção assume 100% da base recorrente (1.300 coins/mês), sem bônus, e conta o
-        mês corrente ainda aberto. Upsell, indicação e certificação antecipam o checkpoint.
+        A previsão é o checkpoint (março, junho, setembro ou dezembro) em que o saldo cobre a meta
+        batendo 100% da base recorrente (1.300 coins/mês), sem bônus, contando o mês corrente ainda
+        aberto; os meses são o tempo até o saldo chegar lá. Upsell, indicação e certificação
+        antecipam a data.
+        {algumAcordo && " Quem tem acordo contratual de promoção aparece com a data do acordo."}
       </p>
 
       <div

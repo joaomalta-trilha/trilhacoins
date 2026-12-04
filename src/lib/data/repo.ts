@@ -3,12 +3,14 @@ import "server-only";
 import {
   BASE_MENSAL,
   METAS,
+  type AcordoDePromocao,
   type Lancamentos,
   type PosicaoRanking,
   type ResultadoPainelAssessor,
   calcularPainelAssessor,
   coinsDaMeta,
   ehCheckpoint,
+  lerAcordoDePromocao,
   mesAtualChave,
   metaPorCodigo,
   montarRankingDePctBase,
@@ -770,6 +772,32 @@ export async function listarPromocoes(): Promise<(PromocaoRow & { assessorNome: 
       return { ...paraPromocao(p), assessorNome: assessor?.nome ?? "?" };
     }
   );
+}
+
+/**
+ * Acordos de promoção fora da régua (ex.: o combinado na contratação),
+ * por assessor. Não têm tabela própria: ficam no log do Coins com a ação
+ * `acordo_promocao_contratual`, e vale o mais recente de cada assessor.
+ * O log só abre para a diretoria (RLS); para a coordenação e o assessor
+ * a resposta vem vazia e a previsão segue só a régua de coins.
+ */
+export async function listarAcordosDePromocao(): Promise<Record<string, AcordoDePromocao>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("log")
+    .select("entidade_id, valor_novo")
+    .eq("acao", "acordo_promocao_contratual")
+    .eq("entidade", "assessor")
+    .order("criado_em", { ascending: false });
+  lancarSeErro(error);
+
+  const acordos: Record<string, AcordoDePromocao> = {};
+  for (const linha of (data ?? []) as { entidade_id: string | null; valor_novo: unknown }[]) {
+    if (!linha.entidade_id || acordos[linha.entidade_id]) continue;
+    const acordo = lerAcordoDePromocao(linha.valor_novo);
+    if (acordo) acordos[linha.entidade_id] = acordo;
+  }
+  return acordos;
 }
 
 // ---------------------------------------------------------------

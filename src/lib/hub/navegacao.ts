@@ -16,6 +16,7 @@ export type IconeNav =
   | "gestao"
   | "clientes"
   | "assessoria"
+  | "assessores"
   | "usuarios"
   | "saude"
   | "oportunidades";
@@ -63,6 +64,8 @@ export function itensDeNavegacao(papel: Papel, modo: Modo): ItemNav[] {
   }
   const itens: ItemNav[] = [
     { href: "/gestao", rotulo: "Visão geral", icone: "gestao" },
+    // os indicadores do Início de cada assessor, por squad e período
+    { href: "/assessores", rotulo: "Assessores", icone: "assessores" },
     // Clientes: a planilha de controle; Assessoria: as carteiras, assessor por assessor
     { href: "/clientes", rotulo: "Clientes", icone: "clientes" },
     { href: "/reunioes", rotulo: "Reuniões", icone: "reunioes" },

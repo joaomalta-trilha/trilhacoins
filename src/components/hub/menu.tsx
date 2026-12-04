@@ -15,6 +15,7 @@ import {
   type LucideIcon,
   TrendingUp,
   UserCog,
+  Users,
 } from "lucide-react";
 import { type IconeNav, type ItemNav, itemAtivo } from "@/lib/hub/navegacao";
 
@@ -28,6 +29,7 @@ const ICONES: Record<IconeNav, LucideIcon> = {
   gestao: LayoutDashboard,
   clientes: Building2,
   assessoria: Briefcase,
+  assessores: Users,
   usuarios: UserCog,
   saude: HeartPulse,
   oportunidades: TrendingUp,
@@ -55,18 +57,24 @@ export function NavPrincipal({ itens }: { itens: ItemNav[] }) {
   // o painel da conta também conta para "qual está ativo": em Usuários, nenhuma pílula acende
   const ativo = itemAtivo(pathname, itens);
   const prontos = itens.filter((i) => !i.emBreve && !i.naConta);
+  // com oito seções (gestão) os nomes longos não cabem numa linha: vale o nome curto da doca
+  const compacta = prontos.length > 7;
   return (
     <nav className="pills nav-principal" aria-label="Menu principal">
-      {prontos.map((item) => (
-        <Link
-          key={item.href}
-          href={item.href}
-          className="pill"
-          aria-current={ativo === item.href ? "page" : undefined}
-        >
-          {item.rotulo}
-        </Link>
-      ))}
+      {prontos.map((item) => {
+        const curto = compacta ? (CURTO[item.rotulo] ?? item.rotulo) : item.rotulo;
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            className="pill"
+            aria-current={ativo === item.href ? "page" : undefined}
+            {...(curto !== item.rotulo ? { title: item.rotulo, "aria-label": item.rotulo } : {})}
+          >
+            {curto}
+          </Link>
+        );
+      })}
     </nav>
   );
 }
