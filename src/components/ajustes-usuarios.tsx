@@ -18,6 +18,7 @@ interface UsuarioEditavel {
   nome: string | null;
   cargo: string | null;
   clickupUserId: number | null;
+  telefone: string | null;
   removidoEm: string | null;
 }
 
@@ -69,6 +70,7 @@ export function AjustesUsuarios({
                 <th>Papel</th>
                 <th>Assessor(es) vinculado(s)</th>
                 <th>ID no ClickUp</th>
+                <th>WhatsApp</th>
                 <th>Ativo</th>
                 <th aria-label="Remover" />
               </tr>
@@ -112,6 +114,7 @@ function LinhaUsuario({
   const [nome, setNome] = useState(usuario.nome ?? "");
   const [cargo, setCargo] = useState(usuario.cargo ?? "");
   const [clickup, setClickup] = useState(usuario.clickupUserId ? String(usuario.clickupUserId) : "");
+  const [whatsapp, setWhatsapp] = useState(usuario.telefone ?? "");
   const [confirmando, setConfirmando] = useState(false);
   const [pending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
@@ -132,7 +135,7 @@ function LinhaUsuario({
 
   const salvar = (patch: Partial<{ papel: Papel; assessorId: string | null; ativo: boolean }>) =>
     executar(() => atualizarUsuarioAction(usuario.id, patch));
-  const salvarPessoa = (patch: { nome?: string; cargo?: string; clickupUserId?: string }) =>
+  const salvarPessoa = (patch: { nome?: string; cargo?: string; clickupUserId?: string; telefone?: string }) =>
     executar(() => atualizarPessoaAction(usuario.id, patch));
 
   function remover() {
@@ -266,6 +269,21 @@ function LinhaUsuario({
             salvarPessoa({ clickupUserId: clickup })
           }
           style={{ width: 110 }}
+        />
+      </td>
+      <td>
+        <input
+          className="input"
+          value={whatsapp}
+          type="tel"
+          inputMode="tel"
+          autoComplete="off"
+          placeholder="(82) 99999-1234"
+          aria-label={`WhatsApp de ${usuario.email}`}
+          disabled={pending}
+          onChange={(e) => setWhatsapp(e.target.value.replace(/[^\d\s()+.-]/g, ""))}
+          onBlur={() => whatsapp.trim() !== (usuario.telefone ?? "") && salvarPessoa({ telefone: whatsapp.trim() })}
+          style={{ width: 150 }}
         />
       </td>
       <td>

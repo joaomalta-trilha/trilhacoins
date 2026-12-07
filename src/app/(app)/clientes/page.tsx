@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Briefcase, Link2, Plus } from "lucide-react";
+import { Briefcase, Link2, MessageCircle, Plus } from "lucide-react";
 import { obterContexto } from "@/lib/hub/contexto";
 import {
   type ClienteRow,
@@ -222,6 +222,10 @@ export default async function ClientesPage({
             <Link2 strokeWidth={1.6} aria-hidden="true" />
             Vínculo com o ClickUp
             {semClickUp > 0 && <span className="contagem-btn">{semClickUp} sem vínculo</span>}
+          </Link>
+          <Link href="/clientes/whatsapp" className="btn btn-secundario">
+            <MessageCircle strokeWidth={1.6} aria-hidden="true" />
+            Grupos do WhatsApp
           </Link>
         </div>
       </PaginaTopo>

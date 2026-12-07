@@ -63,6 +63,8 @@ export interface UsuarioRow {
   nome: string | null;
   cargo: string | null;
   clickupUserId: number | null;
+  /** WhatsApp com DDD: é por ele que o Hub reconhece a pessoa nos grupos dos clientes */
+  telefone: string | null;
   /** removido com histórico (migration 0008): fica fora da lista principal */
   removidoEm: string | null;
 }

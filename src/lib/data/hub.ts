@@ -6,6 +6,7 @@ import type { Papel } from "@/lib/auth/sessao";
 import { createClient } from "@/lib/supabase/server";
 import { slugificar } from "@/lib/hub/texto";
 import { type NotasCriterios, lerNotasCriterios } from "@/lib/hub/exigencia";
+import type { MensagemDoGrupo } from "@/lib/hub/whatsapp";
 
 // Camada de dados do Hub (clientes, dossiês, liberações, conteúdos e
 // diretório de pessoas). Mesma regra do repo do Coins: quem decide o
@@ -727,3 +728,132 @@ export const clickupDosAssessores = cache(async (): Promise<Map<string, number>>
   }
   return ids;
 });
+
+// ---------------------------------------------------------------
+// WhatsApp da Trilha (migration 0015): grupos ligados a clientes, quem
+// fala nos grupos e o aviso da Uazapi com as mensagens
+// ---------------------------------------------------------------
+
+export interface GrupoLigadoRow {
+  id: string;
+  nome: string | null;
+  clienteId: string | null;
+  naoEDeCliente: boolean;
+}
+
+/** Os vínculos de grupo salvos. Só a gestão lê. */
+export async function listarGruposLigados(): Promise<GrupoLigadoRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("whatsapp_grupos").select("id, nome, cliente_id, nao_e_de_cliente");
+  lancarSeErro(error);
+  return ((data ?? []) as { id: string; nome: string | null; cliente_id: string | null; nao_e_de_cliente: boolean }[]).map(
+    (g) => ({ id: g.id, nome: g.nome, clienteId: g.cliente_id, naoEDeCliente: g.nao_e_de_cliente })
+  );
+}
+
+/**
+ * Liga um grupo a um cliente, marca como "não é de cliente" ou desfaz o
+ * vínculo (escolha null). Quem cuida das mensagens já guardadas é o banco
+ * (migration 0015): grupo que deixa de ser de cliente perde as mensagens,
+ * e grupo que passa para outro cliente leva as mensagens junto.
+ */
+export async function salvarGrupoLigado(
+  grupo: { id: string; nome: string },
+  escolha: { clienteId: string } | "nao-e-de-cliente" | null
+): Promise<void> {
+  const supabase = await createClient();
+  const usuario = await obterUsuarioAutenticado();
+  if (escolha === null) {
+    const { error } = await supabase.from("whatsapp_grupos").delete().eq("id", grupo.id);
+    lancarSeErro(error);
+  } else {
+    const { error } = await supabase.from("whatsapp_grupos").upsert({
+      id: grupo.id,
+      nome: grupo.nome,
+      cliente_id: escolha === "nao-e-de-cliente" ? null : escolha.clienteId,
+      nao_e_de_cliente: escolha === "nao-e-de-cliente",
+      atualizado_por: usuario?.id ?? null,
+      atualizado_em: new Date().toISOString(),
+    });
+    lancarSeErro(error);
+  }
+  await registrarLog(supabase, {
+    acao: "vincular_grupo_whatsapp",
+    entidade: "whatsapp_grupo",
+    valorNovo: {
+      grupo: grupo.nome,
+      cliente_id: escolha && escolha !== "nao-e-de-cliente" ? escolha.clienteId : null,
+      nao_e_de_cliente: escolha === "nao-e-de-cliente",
+    },
+  });
+}
+
+export interface RemetenteRow {
+  id: string;
+  nome: string | null;
+  telefone: string | null;
+  usuarioId: string | null;
+  /** ligado sozinho pelo WhatsApp cadastrado em Usuários (não por alguém da gestão) */
+  ligadoPeloNumero: boolean;
+  vistoEm: string;
+}
+
+/** Quem já falou nos grupos ligados, do mais recente para o mais antigo. */
+export async function listarRemetentesWhatsApp(): Promise<RemetenteRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("whatsapp_remetentes")
+    .select("id, nome, telefone, usuario_id, ligado_pelo_numero, visto_em")
+    .order("visto_em", { ascending: false })
+    .limit(500);
+  lancarSeErro(error);
+  return (
+    (data ?? []) as {
+      id: string;
+      nome: string | null;
+      telefone: string | null;
+      usuario_id: string | null;
+      ligado_pelo_numero: boolean;
+      visto_em: string;
+    }[]
+  ).map((r) => ({
+    id: r.id,
+    nome: r.nome,
+    telefone: r.telefone,
+    usuarioId: r.usuario_id,
+    ligadoPeloNumero: r.ligado_pelo_numero,
+    vistoEm: r.visto_em,
+  }));
+}
+
+/** A gestão marca quem é da Trilha (usuarioId) ou desfaz (null). */
+export async function marcarRemetenteWhatsApp(remetenteId: string, usuarioId: string | null): Promise<void> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("whatsapp_remetentes")
+    .update({ usuario_id: usuarioId, ligado_pelo_numero: false })
+    .eq("id", remetenteId)
+    .select("id");
+  lancarSeErro(error);
+  if (!data?.length) throw new Error("Sem permissão para marcar esta pessoa.");
+}
+
+export type ResultadoAvisoWhatsApp = "gravado" | "chave-invalida" | "nao-configurado";
+
+/**
+ * Repassa ao banco as mensagens de grupo de um aviso da Uazapi, já
+ * traduzidas (lerAvisoUazapi). Quem confere o token da instância e escolhe
+ * o que guardar é a função receber_mensagens_whatsapp (migration 0015): só
+ * mensagens de grupos ligados a um cliente entram.
+ */
+export async function receberMensagensWhatsApp(
+  token: string,
+  mensagens: MensagemDoGrupo[]
+): Promise<ResultadoAvisoWhatsApp> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("receber_mensagens_whatsapp", { chave: token, mensagens });
+  if (!error) return "gravado";
+  if (error.code === "28000") return "chave-invalida";
+  if (faltaMigracao(error) || error.code === "P0001") return "nao-configurado";
+  throw new Error(error.message);
+}

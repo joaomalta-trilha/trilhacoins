@@ -56,6 +56,21 @@ Regras do Hub, além das do Coins abaixo:
   ClickUp por webhook) ficou sem uso quando as adiadas passaram para a tag;
   `integracoes_segredos` continua no banco para os próximos avisos, com o
   segredo só lá, nunca no git nem na Vercel.
+- WhatsApp da Trilha (fase 4, etapa 2): o número da Trilha já está nos
+  grupos de clientes como instância da Uazapi, que tem outros usos
+  (automações); o Hub só escuta. A Uazapi avisa `/api/whatsapp/aviso` (um
+  destino a mais na instância, com `action: "add"`); o aviso traz o token
+  da instância, que a rota confere com `UAZAPI_TOKEN` e o banco com o hash
+  que guarda em `integracoes_segredos`. A rota traduz o aviso
+  (`lerAvisoUazapi`) e manda só as mensagens a `receber_mensagens_whatsapp`
+  (migration 0015), que guarda só as de grupos ligados a um cliente em
+  Clientes → Grupos do WhatsApp (`/clientes/whatsapp`). Mensagem de
+  automação chega marcada (`enviada_pela_api`). Texto por 90 dias; grupo
+  que perde o vínculo perde as mensagens. Quem é da Trilha: o WhatsApp em
+  Usuários (o banco liga pelo número, sem o 55 e o nono dígito, também pelo
+  `sender_pn` que vem atrás de um id `@lid`) ou a marcação da gestão.
+  `UAZAPI_URL` (https://<conta>.uazapi.com) e `UAZAPI_TOKEN` só no servidor
+  (Vercel e `.env.local`).
 - Regras puras do Hub ficam em `src/lib/hub/` com teste ao lado; o banco só
   é acessado por `src/lib/data/hub.ts` e `src/lib/data/repo.ts`.
 - Migrations novas: idempotentes e aditivas — a diretoria roda no SQL

@@ -10,6 +10,8 @@ import { pontosDosCriterios, validarNotasCriterios } from "@/lib/hub/exigencia";
 import { obterSessao } from "@/lib/auth/sessao";
 import { TAG_OPORTUNIDADES, TAG_REUNIOES, buscarOportunidades, criarOportunidadeNoClickUp } from "@/lib/data/clickup";
 import { podeOcultar, podeRegistrar, validarOportunidade, vincularOportunidades } from "@/lib/hub/oportunidades";
+import { esquecerGruposDoWhatsApp } from "@/lib/data/whatsapp";
+import { chaveDoTelefone } from "@/lib/hub/whatsapp";
 
 // Server Actions do Hub. São endpoints públicos: validam a forma do que
 // chega e devolvem { ok } previsível; quem decide se a pessoa PODE é o
@@ -354,7 +356,14 @@ export async function atualizarPessoaAction(
     const limpo: Parameters<typeof hub.atualizarPessoa>[1] = {};
     if (patch.nome !== undefined) limpo.nome = textoOuNulo(patch.nome, 80);
     if (patch.cargo !== undefined) limpo.cargo = textoOuNulo(patch.cargo, 80);
-    if (patch.telefone !== undefined) limpo.telefone = textoOuNulo(patch.telefone, 30);
+    if (patch.telefone !== undefined) {
+      const t = textoOuNulo(patch.telefone, 30);
+      // é por este número que o Hub reconhece a pessoa nos grupos do WhatsApp
+      if (t && (!/^[\d\s()+.-]+$/.test(t) || !chaveDoTelefone(t))) {
+        throw new Error("Use o WhatsApp com DDD, por exemplo (82) 99999-1234.");
+      }
+      limpo.telefone = t;
+    }
     if (patch.clickupUserId !== undefined) {
       const t = textoOuNulo(patch.clickupUserId, 20);
       if (t && !/^\d+$/.test(t)) throw new Error("O ID do ClickUp tem só números.");
@@ -362,6 +371,53 @@ export async function atualizarPessoaAction(
     }
     await hub.atualizarPessoa(uuid(usuarioId), limpo);
     revalidatePath("/gestao/usuarios");
+    return { ok: true };
+  } catch (e) {
+    return paraResultado(e);
+  }
+}
+
+// ---------------------------------------------------------------
+// WhatsApp da Trilha (gestão): grupos ligados a clientes e quem é da Trilha
+// ---------------------------------------------------------------
+
+const RE_GRUPO = /^[0-9-]{5,60}@g\.us$/;
+const RE_REMETENTE = /^[\w.@:+-]{3,80}$/;
+
+/** Liga o grupo a um cliente (id), marca como "nao-e-de-cliente" ou desfaz o vínculo (null). */
+export async function ligarGrupoWhatsAppAction(grupo: { id: string; nome: string }, escolha: string | null): Promise<Resultado> {
+  try {
+    if (typeof grupo?.id !== "string" || !RE_GRUPO.test(grupo.id)) throw new Error("Grupo inválido.");
+    const nome = textoOuNulo(grupo.nome, 200) ?? "Grupo sem nome";
+    await hub.salvarGrupoLigado(
+      { id: grupo.id, nome },
+      escolha === null ? null : escolha === "nao-e-de-cliente" ? "nao-e-de-cliente" : { clienteId: uuid(escolha) }
+    );
+    revalidatePath("/clientes/whatsapp");
+    return { ok: true };
+  } catch (e) {
+    return paraResultado(e);
+  }
+}
+
+/** Marca quem fala nos grupos como uma pessoa da Trilha (usuarioId) ou desfaz (null). */
+export async function marcarRemetenteWhatsAppAction(remetenteId: string, usuarioId: string | null): Promise<Resultado> {
+  try {
+    if (typeof remetenteId !== "string" || !RE_REMETENTE.test(remetenteId)) throw new Error("Pessoa inválida.");
+    await hub.marcarRemetenteWhatsApp(remetenteId, usuarioId === null ? null : uuid(usuarioId));
+    revalidatePath("/clientes/whatsapp");
+    return { ok: true };
+  } catch (e) {
+    return paraResultado(e);
+  }
+}
+
+/** "Atualizar agora": a lista de grupos é lida de novo na Uazapi. */
+export async function atualizarGruposWhatsAppAction(): Promise<Resultado> {
+  try {
+    if (!(await obterSessao())) throw new Error("Sua sessão acabou. Entre no Hub de novo.");
+    esquecerGruposDoWhatsApp();
+    revalidatePath("/clientes/whatsapp");
     return { ok: true };
   } catch (e) {
     return paraResultado(e);
