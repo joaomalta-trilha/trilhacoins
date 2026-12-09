@@ -35,7 +35,7 @@ import {
 } from "@/lib/data/clickup";
 import { contaNaBase } from "@/lib/hub/central-clientes";
 import { OPCOES_DE_PERIODO, lerChavePeriodo, montarPeriodo } from "@/lib/hub/periodo";
-import { type Prioridade, type TarefaDoAssessor, diasDeAtraso, faixaDaMeta, medirTarefas, rotuloPct } from "@/lib/hub/tarefas";
+import { clienteDasTarefas, faixaDaMeta, medirTarefas, rotuloPct } from "@/lib/hub/tarefas";
 import { metaPorCodigo } from "@/lib/trilhacoins";
 import { registradasNoPeriodo, resumirOportunidades, semOcultas, vincularOportunidades } from "@/lib/hub/oportunidades";
 import { paraFazerDoAssessor } from "@/lib/hub/inicio";
@@ -53,6 +53,7 @@ import { agoraEmMaceio, montarRotina, ritosDoDia } from "@/lib/hub/rotina";
 import { capitalizar, primeiroNome } from "@/lib/hub/texto";
 import { AvisoMigracao, Cena, Faixa, Ic, PaginaTopo, Seta } from "@/components/hub/basicos";
 import { DobraLembrada } from "@/components/hub/dobra-lembrada";
+import { ListaDeTarefas, linhaAtrasada, linhaDoDia } from "@/components/hub/lista-tarefas";
 import { EsperaDoLink } from "@/components/hub/espera-do-link";
 import { SeletorVerComo } from "@/components/hub/ver-como";
 import { Barra, fmt } from "@/components/ui";
@@ -61,8 +62,6 @@ export const metadata = { title: "Início" };
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
-const diaMes = (ms: number) =>
-  new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Maceio" });
 
 /** Por que os cartões de tarefas estão sem número. */
 function avisoDasTarefas(leitura: LeituraTarefas | null, ehOProprio: boolean): string {
@@ -74,72 +73,6 @@ function avisoDasTarefas(leitura: LeituraTarefas | null, ehOProprio: boolean): s
       : "Usuário do ClickUp não achado: preencha o ID em Usuários";
   }
   return "O ClickUp não respondeu agora";
-}
-
-const ROTULO_DA_PRIORIDADE: Record<Prioridade, string> = {
-  urgente: "Urgente",
-  alta: "Alta",
-  normal: "Normal",
-  baixa: "Baixa",
-};
-
-/**
- * Tarefas do ClickUp na faixa escura, uma por linha: nome (e a lista),
- * cliente, prazo e prioridade. Cada linha abre a tarefa no ClickUp.
- */
-function ListaDeTarefas({
-  tarefas,
-  clienteDe,
-  prazo,
-  tom,
-}: {
-  tarefas: TarefaDoAssessor[];
-  clienteDe: (t: TarefaDoAssessor) => string | null;
-  prazo: (t: TarefaDoAssessor) => { texto: string; detalhe?: string };
-  tom: "acento" | "atencao";
-}) {
-  return (
-    <ul className="lista-tarefas">
-      <li className="lista-tarefas-cab" aria-hidden="true">
-        <span />
-        <span>Tarefa</span>
-        <span>Cliente</span>
-        <span>Prazo</span>
-        <span>Prioridade</span>
-        <span />
-      </li>
-      {tarefas.map((t) => {
-        const cliente = clienteDe(t);
-        const p = prazo(t);
-        return (
-          <li key={t.id}>
-            <a href={t.url} className={`tarefa-linha tom-${tom}`} target="_blank" rel="noreferrer">
-              <i className="para-fazer-ponto" aria-hidden="true" />
-              <span className="tarefa-nome">
-                <b>{t.nome}</b>
-                {t.lista && <small>{t.lista}</small>}
-              </span>
-              <span className={`tarefa-cliente${cliente ? "" : " sem-valor"}`}>
-                <span className="sr-only">Cliente: </span>
-                {cliente ?? "Sem cliente"}
-              </span>
-              <span className="tarefa-prazo">
-                <span className="sr-only">Prazo: </span>
-                {p.texto}
-                {p.detalhe && <small>{p.detalhe}</small>}
-              </span>
-              <span className={`prio prio-${t.prioridade ?? "sem"}`}>
-                <span className="sr-only">Prioridade: </span>
-                {t.prioridade ? ROTULO_DA_PRIORIDADE[t.prioridade] : "Sem prioridade"}
-              </span>
-              <ExternalLink strokeWidth={1.6} aria-hidden="true" />
-              <span className="sr-only">(abre no ClickUp)</span>
-            </a>
-          </li>
-        );
-      })}
-    </ul>
-  );
 }
 
 /**
@@ -280,10 +213,7 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
   const faixa34 =
     periodo.mensal && tarefas?.pctNoPrazo != null ? faixaDaMeta(metaPorCodigo("3.4"), tarefas.pctNoPrazo) : null;
   // o cliente da tarefa: o do Hub ligado à opção do campo Clientes; sem ele, o nome da opção no ClickUp
-  const nomeDaOpcao = new Map<string, string>();
-  if (opcoesClickUp?.ok) for (const o of opcoesClickUp.opcoes) nomeDaOpcao.set(o.id.toLowerCase(), o.nome);
-  for (const c of visiveis) if (c.clickupClienteOpcao) nomeDaOpcao.set(c.clickupClienteOpcao.toLowerCase(), c.nome);
-  const clienteDaTarefa = (t: TarefaDoAssessor) => (t.clienteOpcao ? (nomeDaOpcao.get(t.clienteOpcao) ?? null) : null);
+  const clienteDaTarefa = clienteDasTarefas(opcoesClickUp?.ok ? opcoesClickUp.opcoes : [], visiveis);
   const periodoJaAcabou = periodo.fim <= agora.getTime();
 
   const pedemAtencao = clientes
@@ -676,15 +606,7 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
           {!tarefas ? (
             <p className="vazio-escuro">{avisoTarefas}</p>
           ) : tarefas.vencidasAbertas.length > 0 ? (
-            <ListaDeTarefas
-              tarefas={tarefas.vencidasAbertas}
-              clienteDe={clienteDaTarefa}
-              tom="acento"
-              prazo={(t) => {
-                const dias = diasDeAtraso(t.vencimento as number, agora);
-                return { texto: diaMes(t.vencimento as number), detalhe: dias === 1 ? "há 1 dia" : `há ${dias} dias` };
-              }}
-            />
+            <ListaDeTarefas tarefas={tarefas.vencidasAbertas.map((t) => linhaAtrasada(t, clienteDaTarefa(t), agora))} tom="acento" />
           ) : (
             <p className="vazio-escuro">Nenhuma tarefa atrasada. Tudo em dia.</p>
           )}
@@ -709,12 +631,7 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
           {!tarefas ? (
             <p className="vazio-escuro">{avisoTarefas}</p>
           ) : tarefas.paraHoje.length > 0 ? (
-            <ListaDeTarefas
-              tarefas={tarefas.paraHoje}
-              clienteDe={clienteDaTarefa}
-              tom="atencao"
-              prazo={() => ({ texto: "Hoje" })}
-            />
+            <ListaDeTarefas tarefas={tarefas.paraHoje.map((t) => linhaDoDia(t, clienteDaTarefa(t), "Hoje"))} tom="atencao" />
           ) : (
             <p className="vazio-escuro">Nenhuma tarefa vence hoje.</p>
           )}

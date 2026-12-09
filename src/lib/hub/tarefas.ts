@@ -259,3 +259,29 @@ export function acharMembroPeloNome<T extends { nome: string }>(nome: string, me
   const achados = membros.filter(casa);
   return achados.length === 1 ? achados[0] : null;
 }
+
+/**
+ * O cliente de cada tarefa pela opção do campo Clientes: o nome do cliente
+ * do Hub ligado a ela e, sem ele, o nome da opção no ClickUp.
+ */
+export function clienteDasTarefas(
+  opcoes: readonly { id: string; nome: string }[],
+  clientes: readonly { nome: string; clickupClienteOpcao: string | null }[]
+): (t: Pick<TarefaDoAssessor, "clienteOpcao">) => string | null {
+  const nome = new Map<string, string>();
+  for (const o of opcoes) nome.set(o.id.toLowerCase(), o.nome);
+  for (const c of clientes) if (c.clickupClienteOpcao) nome.set(c.clickupClienteOpcao.toLowerCase(), c.nome);
+  return (t) => (t.clienteOpcao ? (nome.get(t.clienteOpcao.toLowerCase()) ?? null) : null);
+}
+
+/** As tarefas que vencem num dia de Maceió ("2026-12-10"): abertas primeiro, da mais urgente; concluídas por último. */
+export function tarefasDoDia(tarefas: readonly TarefaDoAssessor[], dia: string): TarefaDoAssessor[] {
+  const [a, m, d] = dia.split("-").map(Number);
+  return tarefas
+    .filter((t) => {
+      if (t.vencimento === null) return false;
+      const v = diaEmMaceio(t.vencimento);
+      return v.a === a && v.m === m - 1 && v.d === d;
+    })
+    .sort((x, y) => Number(x.concluida) - Number(y.concluida) || ordemDe(x) - ordemDe(y) || x.nome.localeCompare(y.nome, "pt-BR"));
+}

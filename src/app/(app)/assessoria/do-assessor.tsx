@@ -1,7 +1,8 @@
 import type { ContextoHub } from "@/lib/hub/contexto";
-import { type ClienteRow, MigracaoPendenteError, listarClientes, obterDossiesDe } from "@/lib/data/hub";
-import { buscarReunioes } from "@/lib/data/clickup";
-import { agoraEmMaceio, montarRotina } from "@/lib/hub/rotina";
+import { type ClienteRow, MigracaoPendenteError, clickupDoAssessor, listarClientes, obterDossiesDe } from "@/lib/data/hub";
+import { type LeituraTarefas, buscarOpcoesDoCampoClientes, buscarReunioes, buscarTarefasDoAssessor } from "@/lib/data/clickup";
+import { FUSO_MACEIO, diaEmMaceio, limitesDoMes } from "@/lib/hub/periodo";
+import { type TarefaDoAssessor, clienteDasTarefas, medirTarefas, tarefasDoDia } from "@/lib/hub/tarefas";
 import { contaNaBase } from "@/lib/hub/central-clientes";
 import {
   contarClientesComReuniao,
@@ -11,7 +12,8 @@ import {
   vencidasDoMes,
 } from "@/lib/hub/reunioes";
 import { AvisoMigracao, Cena, PaginaTopo } from "@/components/hub/basicos";
-import { RotinaDaSemana } from "@/components/hub/rotina-semana";
+import { type DiaDaSemana, TarefasDaSemana } from "@/components/hub/tarefas-da-semana";
+import { type LinhaDeTarefa, linhaAtrasada, linhaDoDia } from "@/components/hub/lista-tarefas";
 import { ReunioesDoMes } from "@/components/hub/reunioes-mes";
 import {
   AvisoLeituraClickUp,
@@ -22,16 +24,58 @@ import {
 } from "@/components/hub/reunioes-partes";
 import { SeletorVerComo } from "@/components/hub/ver-como";
 
+const CURTOS = ["Seg", "Ter", "Qua", "Qui", "Sex"];
+
+const chaveDoDia = (t: number) => {
+  const d = diaEmMaceio(t);
+  return `${d.a}-${String(d.m + 1).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
+};
+
+/** As tarefas da tela: as atrasadas e, por dia de vencimento, as do ClickUp que o Hub já leu. */
+function montarTarefasDaTela(
+  leitura: LeituraTarefas | null,
+  opcoes: { id: string; nome: string }[],
+  clientes: ClienteRow[],
+  agora: Date
+): { hoje: string; semana: DiaDaSemana[]; atrasadas: LinhaDeTarefa[]; porDia: Record<string, LinhaDeTarefa[]>; aviso: string | null } {
+  const hoje = chaveDoDia(agora.getTime());
+  // segunda a sexta da semana de hoje (no fim de semana, a semana que vem)
+  const l = diaEmMaceio(agora.getTime());
+  const diaDaSemana = new Date(Date.UTC(l.a, l.m, l.d)).getUTCDay();
+  const recuo = diaDaSemana === 0 ? -1 : diaDaSemana === 6 ? -2 : diaDaSemana - 1;
+  const semana = CURTOS.map((curto, i) => ({
+    curto,
+    dia: chaveDoDia(Date.UTC(l.a, l.m, l.d - recuo + i, 12) + FUSO_MACEIO),
+  }));
+
+  if (!leitura || !leitura.ok) {
+    const aviso = !leitura
+      ? "Sem assessor para ler as tarefas."
+      : leitura.motivo === "sem-usuario"
+        ? "Seu usuário do ClickUp não foi achado. Avise a gestão para preencher o ID do ClickUp em Usuários."
+        : "O ClickUp não respondeu agora. Tente de novo em um minuto.";
+    return { hoje, semana, atrasadas: [], porDia: {}, aviso };
+  }
+  const clienteDe = clienteDasTarefas(opcoes, clientes);
+  const atrasadas = medirTarefas({ tarefas: leitura.tarefas, agora }).vencidasAbertas.map((t) =>
+    linhaAtrasada(t, clienteDe(t), agora)
+  );
+  const dias = new Set(
+    leitura.tarefas.filter((t): t is TarefaDoAssessor & { vencimento: number } => t.vencimento !== null).map((t) => chaveDoDia(t.vencimento))
+  );
+  const porDia: Record<string, LinhaDeTarefa[]> = {};
+  for (const dia of dias) porDia[dia] = tarefasDoDia(leitura.tarefas, dia).map((t) => linhaDoDia(t, clienteDe(t), ""));
+  return { hoje, semana, atrasadas, porDia, aviso: null };
+}
+
 /**
  * Assessoria, na experiência do assessor: o trabalho da semana com a
- * carteira. Primeiro a rotina (os ritos de cada cliente, dia a dia), depois
- * as reuniões do mês, lidas do ClickUp. É aqui que entram as próximas
- * rotinas da operação.
+ * carteira. Primeiro as tarefas do ClickUp (as atrasadas e as de um dia,
+ * hoje por padrão), depois as reuniões do mês, lidas do ClickUp.
  */
 export async function AssessoriaDoAssessor({ ctx, pedido }: { ctx: ContextoHub; pedido?: string }) {
   const alvo = ctx.assessorAlvo;
   const agora = new Date();
-  const { diaUtil } = agoraEmMaceio(agora);
   const { mes, mesAtual, anterior, seguinte } = mesDaTela(pedido, agora);
 
   let visiveis: ClienteRow[] = [];
@@ -45,12 +89,19 @@ export async function AssessoriaDoAssessor({ ctx, pedido }: { ctx: ContextoHub; 
   // rotina e reuniões contam só o cliente ativo; pausado (stand by) fica de fora
   const carteira = visiveis.filter((c) => alvo && c.assessorId === alvo.id && contaNaBase(c));
 
-  const [dossies, leitura] = await Promise.all([
+  // tarefas do ClickUp do assessor: o usuário vem de Usuários ou, sem ele, do nome
+  const lerTarefas = async (): Promise<LeituraTarefas | null> => {
+    if (!alvo || migracaoPendente) return null;
+    const clickupUserId = await clickupDoAssessor(alvo.id).catch(() => null);
+    return buscarTarefasDoAssessor({ nome: alvo.nome, clickupUserId }, limitesDoMes(agora), agora);
+  };
+  const [dossies, leitura, leituraTarefas, opcoes] = await Promise.all([
     migracaoPendente ? Promise.resolve(new Map<string, string>()) : obterDossiesDe(carteira.map((c) => c.id)),
     alvo && !migracaoPendente ? buscarReunioes(agora) : Promise.resolve(null),
+    lerTarefas(),
+    alvo && !migracaoPendente ? buscarOpcoesDoCampoClientes() : Promise.resolve(null),
   ]);
-
-  const rotina = montarRotina(carteira, dossies);
+  const tarefasDaTela = montarTarefasDaTela(leituraTarefas, opcoes?.ok ? opcoes.opcoes : [], visiveis, agora);
   // o vínculo considera todos os clientes visíveis (um grupo pode ter cliente fora da carteira)
   const { porCliente } = reunioesPorCliente(leitura?.ok ? leitura.reunioes : [], visiveis);
   const linhas = montarLinhasDeReunioes({
@@ -70,7 +121,7 @@ export async function AssessoriaDoAssessor({ ctx, pedido }: { ctx: ContextoHub; 
     <Cena>
       <PaginaTopo
         titulo="Assessoria"
-        lede="O trabalho da semana com a carteira: a rotina de cada cliente, dia a dia, e as reuniões do mês, direto da lista 🗣️ Reuniões do ClickUp."
+        lede="O trabalho da semana com a carteira: as tarefas atrasadas e as de cada dia, e as reuniões do mês, direto do ClickUp."
         lado={
           leitura?.ok && conta.clientes > 0 ? (
             <CartaoReunioesDoMes
@@ -99,7 +150,7 @@ export async function AssessoriaDoAssessor({ ctx, pedido }: { ctx: ContextoHub; 
         </div>
       )}
 
-      <RotinaDaSemana hoje={diaUtil} clientes={rotina} />
+      {alvo && <TarefasDaSemana {...tarefasDaTela} />}
 
       {alvo && (
         <section className="reunioes-secao" id="reunioes" aria-labelledby="t-reunioes">

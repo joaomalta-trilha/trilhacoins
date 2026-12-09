@@ -7,8 +7,10 @@ import {
   contaComoTarefa,
   ehTagDeAdiada,
   enxugarTarefaDoAssessor,
+  clienteDasTarefas,
   diasDeAtraso,
   lerPrioridade,
+  tarefasDoDia,
   tarefasParaHoje,
   faixaDaMeta,
   medirTarefas,
@@ -275,5 +277,30 @@ describe("dias de atraso", () => {
     expect(diasDeAtraso(venc(9), AGORA)).toBe(1);
     expect(diasDeAtraso(venc(25, 10), AGORA)).toBe(15);
     expect(diasDeAtraso(venc(10), AGORA)).toBe(0);
+  });
+});
+
+describe("tarefas de um dia e o cliente da tarefa", () => {
+  it("as do dia: abertas da mais urgente, concluídas por último", () => {
+    const lista = [
+      tarefa("feita", { vencimento: venc(12), concluida: true, concluidaEm: em(12, 10), prioridade: "urgente" }),
+      tarefa("normal", { vencimento: em(12, 15), prioridade: "normal" }),
+      tarefa("urgente", { vencimento: venc(12), prioridade: "urgente" }),
+      tarefa("outro-dia", { vencimento: venc(13) }),
+    ];
+    expect(tarefasDoDia(lista, "2026-12-12").map((t) => t.id)).toEqual(["urgente", "normal", "feita"]);
+  });
+
+  it("cliente do Hub ligado à opção vence o nome da opção no ClickUp", () => {
+    const clienteDe = clienteDasTarefas(
+      [
+        { id: "AAA", nome: "Nome no ClickUp" },
+        { id: "bbb", nome: "Só no ClickUp" },
+      ],
+      [{ nome: "Hotel Exemplo", clickupClienteOpcao: "aaa" }]
+    );
+    expect(clienteDe({ clienteOpcao: "aaa" })).toBe("Hotel Exemplo");
+    expect(clienteDe({ clienteOpcao: "bbb" })).toBe("Só no ClickUp");
+    expect(clienteDe({ clienteOpcao: null })).toBeNull();
   });
 });

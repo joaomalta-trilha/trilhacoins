@@ -5150,6 +5150,77 @@ dialog.dialogo.dialogo-estreito {
   display: none;
 }
 
+.tom-feita .para-fazer-ponto {
+  background: var(--ok);
+}
+.tarefa-linha.tom-feita {
+  opacity: 0.72;
+}
+
+/* fundo claro (Assessoria do assessor) */
+.lista-tarefas.claro .lista-tarefas-cab {
+  color: var(--muted);
+}
+.lista-tarefas.claro .tarefa-linha {
+  background: var(--card);
+  color: var(--ink);
+}
+.lista-tarefas.claro .tarefa-linha:hover {
+  background: var(--card);
+  box-shadow: 0 10px 30px -18px rgba(20, 20, 20, 0.35);
+}
+.lista-tarefas.claro .tarefa-linha > svg,
+.lista-tarefas.claro .tarefa-nome small,
+.lista-tarefas.claro .tarefa-prazo small,
+.lista-tarefas.claro .tarefa-cliente.sem-valor {
+  color: var(--muted);
+}
+.lista-tarefas.claro .tarefa-nome b {
+  color: var(--ink);
+}
+.lista-tarefas.claro .tarefa-cliente,
+.lista-tarefas.claro .tarefa-prazo {
+  color: var(--ink-2);
+}
+.lista-tarefas.claro .para-fazer-ponto {
+  background: var(--line);
+}
+.lista-tarefas.claro .tom-acento .para-fazer-ponto {
+  background: var(--accent);
+}
+.lista-tarefas.claro .tom-atencao .para-fazer-ponto {
+  background: var(--amber);
+}
+.lista-tarefas.claro .tom-feita .para-fazer-ponto {
+  background: var(--ok);
+}
+.lista-tarefas.claro .prio {
+  background: var(--soft);
+  color: var(--ink-2);
+}
+.lista-tarefas.claro .prio-urgente {
+  background: rgba(238, 76, 32, 0.12);
+  color: #b8380f;
+}
+.lista-tarefas.claro .prio-alta {
+  background: rgba(243, 162, 58, 0.18);
+  color: #7d4f0c;
+}
+.lista-tarefas.claro .prio-baixa,
+.lista-tarefas.claro .prio-sem {
+  color: var(--muted);
+}
+.filtro-dia {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.campo-dia .input {
+  width: auto;
+  min-width: 150px;
+}
+
 @media (max-width: 760px) {
   .lista-tarefas-cab {
     display: none;
