@@ -8,7 +8,13 @@ import { COOKIE_MODO, COOKIE_VER_COMO, type Modo, paginaInicial } from "@/lib/hu
 import { aplicarRespostas, statusDoCadastro, validarRespostas } from "@/lib/hub/formulario-dossie";
 import { pontosDosCriterios, validarNotasCriterios } from "@/lib/hub/exigencia";
 import { obterSessao } from "@/lib/auth/sessao";
-import { TAG_OPORTUNIDADES, TAG_REUNIOES, buscarOportunidades, criarOportunidadeNoClickUp } from "@/lib/data/clickup";
+import {
+  TAG_OPORTUNIDADES,
+  TAG_REUNIOES,
+  buscarOportunidades,
+  criarOportunidadeNoClickUp,
+  esquecerOpcoesDoCampoClientes,
+} from "@/lib/data/clickup";
 import { podeOcultar, podeRegistrar, validarOportunidade, vincularOportunidades } from "@/lib/hub/oportunidades";
 import { esquecerGruposDoWhatsApp } from "@/lib/data/whatsapp";
 import { chaveDoTelefone } from "@/lib/hub/whatsapp";
@@ -413,6 +419,18 @@ export async function marcarRemetenteWhatsAppAction(remetenteId: string, usuario
 }
 
 /** "Atualizar agora": a lista de grupos é lida de novo na Uazapi. */
+/** "Atualizar do ClickUp" na tela Vínculo com o ClickUp: relê as opções do campo Clientes. */
+export async function atualizarOpcoesClickUpAction(): Promise<Resultado> {
+  try {
+    if (!(await obterSessao())) throw new Error("Sua sessão acabou. Entre no Hub de novo.");
+    esquecerOpcoesDoCampoClientes();
+    revalidatePath("/clientes/clickup");
+    return { ok: true };
+  } catch (e) {
+    return paraResultado(e);
+  }
+}
+
 export async function atualizarGruposWhatsAppAction(): Promise<Resultado> {
   try {
     if (!(await obterSessao())) throw new Error("Sua sessão acabou. Entre no Hub de novo.");

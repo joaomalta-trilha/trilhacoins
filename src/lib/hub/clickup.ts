@@ -72,3 +72,42 @@ export function sugerirOpcao(nomeCliente: string, opcoes: OpcaoClickUp[]): Suges
 export function nomeDaOpcao(o: OpcaoClickUp): string {
   return o.nome.trim();
 }
+
+/** Opção do campo "Clientes" como o ClickUp devolve em GET /list/{id}/field. */
+export interface OpcaoCruaDoCampo {
+  id?: string | null;
+  name?: string | null;
+  orderindex?: number | string | null;
+}
+
+/** As opções do campo pelo id do campo; sem o campo ou sem opções, lista vazia. */
+export function opcoesDoCampo(
+  campos: readonly { id?: string | null; type_config?: { options?: OpcaoCruaDoCampo[] | null } | null }[],
+  campoId: string
+): { id: string; nome: string; ordem: number | null }[] {
+  const campo = campos.find((c) => c.id === campoId);
+  return (campo?.type_config?.options ?? [])
+    .filter((o): o is OpcaoCruaDoCampo & { id: string; name: string } => !!o.id && !!o.name?.trim())
+    .map((o) => {
+      const ordem = Number(o.orderindex);
+      return { id: o.id, nome: o.name.trim(), ordem: Number.isFinite(ordem) ? ordem : null };
+    });
+}
+
+/**
+ * Junta as opções guardadas no banco com as lidas agora do ClickUp: a do
+ * ClickUp vence (nome renomeado), a nova entra, e a que só o banco tem
+ * continua (um cliente pode estar ligado a ela). Em ordem de nome.
+ * `novas` são as que o banco ainda não tem ou tem com outro nome.
+ */
+export function juntarOpcoes(
+  doBanco: readonly { id: string; nome: string }[],
+  doClickUp: readonly { id: string; nome: string }[]
+): { opcoes: { id: string; nome: string }[]; novas: { id: string; nome: string }[] } {
+  const porId = new Map(doBanco.map((o) => [o.id, o.nome]));
+  const novas = doClickUp.filter((o) => porId.get(o.id) !== o.nome);
+  const todas = new Map(doBanco.map((o) => [o.id, o]));
+  for (const o of doClickUp) todas.set(o.id, { id: o.id, nome: o.nome });
+  const opcoes = [...todas.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  return { opcoes, novas: novas.map((o) => ({ id: o.id, nome: o.nome })) };
+}

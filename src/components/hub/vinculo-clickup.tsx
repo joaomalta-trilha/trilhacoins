@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { atualizarClienteAction } from "@/app/hub-actions";
+import { RefreshCw } from "lucide-react";
+import { atualizarClienteAction, atualizarOpcoesClickUpAction } from "@/app/hub-actions";
 import { RolagemX } from "@/components/rolagem-x";
 
 export interface LinhaVinculo {
@@ -31,6 +32,16 @@ export function VinculoClickUp({ linhas, opcoes }: { linhas: LinhaVinculo[]; opc
   const [local, setLocal] = useState<Record<string, string | null>>({});
   const [aviso, setAviso] = useState<string | null>(null);
   const [, iniciar] = useTransition();
+  const [atualizando, iniciarAtualizacao] = useTransition();
+
+  function atualizar() {
+    setAviso(null);
+    iniciarAtualizacao(async () => {
+      const r = await atualizarOpcoesClickUpAction();
+      if (!r.ok) setAviso(r.erro);
+      else router.refresh();
+    });
+  }
 
   // lista nova do servidor depois de salvar: as escolhas locais somem
   const [base, setBase] = useState(linhas);
@@ -78,6 +89,12 @@ export function VinculoClickUp({ linhas, opcoes }: { linhas: LinhaVinculo[]; opc
           >
             Sem vínculo
             <em>{semVinculo}</em>
+          </button>
+        </div>
+        <div className="atualizar-reunioes">
+          <button type="button" className="btn btn-secundario" onClick={atualizar} disabled={atualizando}>
+            <RefreshCw strokeWidth={1.6} aria-hidden="true" className={atualizando ? "girando" : undefined} />
+            {atualizando ? "Lendo o ClickUp…" : "Atualizar do ClickUp"}
           </button>
         </div>
       </div>

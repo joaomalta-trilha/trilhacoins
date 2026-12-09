@@ -12,6 +12,7 @@ import {
   enxugarOportunidade,
   montarTarefa,
 } from "@/lib/hub/oportunidades";
+import { opcoesDoCampo } from "@/lib/hub/clickup";
 import { limitesDoMes } from "@/lib/hub/periodo";
 import {
   type TarefaClickUpCrua,
@@ -611,4 +612,48 @@ export async function buscarTarefasDaEquipe(
     if (e instanceof ErroClickUp) return { ok: false, motivo: e.motivo, detalhe: e.message };
     return { ok: false, motivo: "falha", detalhe: e instanceof Error ? e.message : String(e) };
   }
+}
+
+// ---------------------------------------------------------------
+// Opções do campo "Clientes" (tela Vínculo com o ClickUp)
+// ---------------------------------------------------------------
+
+export const TAG_OPCOES_CLIENTES = "clickup-opcoes-clientes";
+
+export type LeituraOpcoesClientes =
+  | { ok: true; opcoes: { id: string; nome: string; ordem: number | null }[] }
+  | { ok: false; motivo: "sem-configuracao" | "chave-recusada" | "falha" };
+
+// Erro não entra no cache: uma falha passageira não fica presa.
+const lerOpcoesClientes = unstable_cache(
+  async (lista: string, campo: string) => {
+    const res = await fetch(`${API}/list/${encodeURIComponent(lista)}/field`, {
+      headers: { Authorization: chave() },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status === 401 || res.status === 403) throw new ErroClickUp("chave-recusada");
+    if (!res.ok) throw new ErroClickUp("falha", `o ClickUp respondeu ${res.status}`);
+    const corpo = (await res.json()) as { fields?: Parameters<typeof opcoesDoCampo>[0] };
+    return opcoesDoCampo(corpo.fields ?? [], campo);
+  },
+  ["clickup-opcoes-clientes-v1"],
+  { revalidate: 600, tags: [TAG_OPCOES_CLIENTES] }
+);
+
+/** As opções do campo "Clientes" como estão agora no ClickUp (10 minutos em cache). */
+export async function buscarOpcoesDoCampoClientes(): Promise<LeituraOpcoesClientes> {
+  const lista = process.env.CLICKUP_LISTA_REUNIOES?.trim();
+  const campo = process.env.CLICKUP_CAMPO_CLIENTES?.trim();
+  if (!process.env.CLICKUP_TOKEN?.trim() || !lista || !campo) return { ok: false, motivo: "sem-configuracao" };
+  try {
+    return { ok: true, opcoes: await lerOpcoesClientes(lista, campo) };
+  } catch (e) {
+    return { ok: false, motivo: e instanceof ErroClickUp ? e.motivo : "falha" };
+  }
+}
+
+/** "Atualizar do ClickUp": a próxima visita lê as opções de novo. */
+export function esquecerOpcoesDoCampoClientes(): void {
+  revalidateTag(TAG_OPCOES_CLIENTES, { expire: 0 });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type OpcaoClickUp, nomeDaOpcao, sugerirOpcao } from "./clickup";
+import { type OpcaoClickUp, juntarOpcoes, nomeDaOpcao, opcoesDoCampo, sugerirOpcao } from "./clickup";
 
 // Opções fictícias, no formato do campo "Clientes" do ClickUp.
 const OPCOES: OpcaoClickUp[] = [
@@ -36,5 +36,50 @@ describe("sugerirOpcao", () => {
 
   it("mostra o nome da opção sem os espaços que sobram", () => {
     expect(nomeDaOpcao(OPCOES[0])).toBe("Exemplo Imóveis");
+  });
+});
+
+describe("opções do campo Clientes lidas do ClickUp", () => {
+  const campos = [
+    { id: "outro", type_config: { options: [{ id: "x", name: "Não é este" }] } },
+    {
+      id: "campo-clientes",
+      type_config: {
+        options: [
+          { id: "a", name: " Hotel Exemplo ", orderindex: 0 },
+          { id: "b", name: "Pousada Modelo", orderindex: "1" },
+          { id: null, name: "sem id" },
+          { id: "c", name: "  " },
+        ],
+      },
+    },
+  ];
+
+  it("pega só as do campo certo, com nome", () => {
+    expect(opcoesDoCampo(campos, "campo-clientes")).toEqual([
+      { id: "a", nome: "Hotel Exemplo", ordem: 0 },
+      { id: "b", nome: "Pousada Modelo", ordem: 1 },
+    ]);
+    expect(opcoesDoCampo(campos, "nao-existe")).toEqual([]);
+  });
+
+  it("junta com o banco: nova entra, renomeada atualiza, a que só o banco tem fica", () => {
+    const r = juntarOpcoes(
+      [
+        { id: "a", nome: "Hotel Exemplo" },
+        { id: "b", nome: "Pousada Antiga" },
+        { id: "z", nome: "Cliente Arquivado" },
+      ],
+      [
+        { id: "a", nome: "Hotel Exemplo" },
+        { id: "b", nome: "Pousada Modelo" },
+        { id: "n", nome: "Empresa Nova" },
+      ]
+    );
+    expect(r.opcoes.map((o) => o.nome)).toEqual(["Cliente Arquivado", "Empresa Nova", "Hotel Exemplo", "Pousada Modelo"]);
+    expect(r.novas).toEqual([
+      { id: "b", nome: "Pousada Modelo" },
+      { id: "n", nome: "Empresa Nova" },
+    ]);
   });
 });

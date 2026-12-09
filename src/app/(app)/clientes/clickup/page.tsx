@@ -1,6 +1,7 @@
 import { exigirGestao } from "@/lib/auth/sessao";
-import { type ClienteRow, MigracaoPendenteError, listarClientes, listarOpcoesClickUp } from "@/lib/data/hub";
-import { sugerirOpcao } from "@/lib/hub/clickup";
+import { type ClienteRow, MigracaoPendenteError, guardarOpcoesClickUp, listarClientes, listarOpcoesClickUp } from "@/lib/data/hub";
+import { buscarOpcoesDoCampoClientes } from "@/lib/data/clickup";
+import { juntarOpcoes, sugerirOpcao } from "@/lib/hub/clickup";
 import { AvisoMigracao, Cena, PaginaTopo, Voltar } from "@/components/hub/basicos";
 import { type LinhaVinculo, VinculoClickUp } from "@/components/hub/vinculo-clickup";
 
@@ -15,9 +16,9 @@ export default async function VinculoClickUpPage() {
   await exigirGestao();
 
   let clientes: ClienteRow[];
-  let opcoes: { id: string; nome: string }[];
+  let doBanco: { id: string; nome: string }[];
   try {
-    [clientes, opcoes] = await Promise.all([listarClientes(), listarOpcoesClickUp()]);
+    [clientes, doBanco] = await Promise.all([listarClientes(), listarOpcoesClickUp()]);
   } catch (e) {
     if (e instanceof MigracaoPendenteError) {
       return (
@@ -33,6 +34,13 @@ export default async function VinculoClickUpPage() {
       );
     }
     throw e;
+  }
+
+  // as opções vêm do ClickUp na hora (opção criada lá aparece aqui); as novas ficam guardadas no banco
+  const leitura = await buscarOpcoesDoCampoClientes();
+  const { opcoes, novas } = juntarOpcoes(doBanco, leitura.ok ? leitura.opcoes : []);
+  if (leitura.ok && novas.length > 0) {
+    await guardarOpcoesClickUp(leitura.opcoes.filter((o) => novas.some((n) => n.id === o.id))).catch(() => false);
   }
 
   const existe = new Set(opcoes.map((o) => o.id));
@@ -67,6 +75,13 @@ export default async function VinculoClickUpPage() {
         titulo="Vínculo com o ClickUp"
         lede={`Toda tarefa de cliente no ClickUp (reunião, check-in, entrega) traz o cliente no campo Clientes. Aqui cada cliente do Hub fica ligado à opção dele nesse campo: é por ela, e não pelo nome da tarefa, que as reuniões chegam ao cliente certo. ${ligados} de ${linhas.length} clientes ligados.`}
       />
+      {!leitura.ok && (
+        <div className="aviso aviso-atencao" style={{ marginTop: 28 }}>
+          {leitura.motivo === "sem-configuracao"
+            ? "O Hub não está configurado para ler o campo Clientes do ClickUp: a lista mostra só as opções guardadas no banco."
+            : "O ClickUp não respondeu agora: a lista mostra as opções guardadas no banco. Opções criadas há pouco podem faltar; tente Atualizar do ClickUp em um minuto."}
+        </div>
+      )}
       {opcoes.length === 0 && (
         <div className="aviso aviso-atencao" style={{ marginTop: 28 }}>
           O banco ainda não tem as opções do campo Clientes do ClickUp. Rode a carga do vínculo no Supabase.

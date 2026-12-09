@@ -465,6 +465,22 @@ export const listarOpcoesClickUp = cache(async (): Promise<OpcaoClickUpRow[]> =>
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 });
 
+/**
+ * Guarda no banco as opções novas ou renomeadas do campo "Clientes" (lidas
+ * do ClickUp). Só a diretoria escreve nessa tabela (RLS da migration 0011);
+ * para a coordenação a gravação é recusada e a tela segue com a leitura do
+ * ClickUp. Devolve se gravou.
+ */
+export async function guardarOpcoesClickUp(opcoes: { id: string; nome: string; ordem?: number | null }[]): Promise<boolean> {
+  if (opcoes.length === 0) return true;
+  const supabase = await createClient();
+  const { error } = await supabase.from("clickup_opcoes_clientes").upsert(
+    opcoes.map((o) => ({ id: o.id, nome: o.nome, ordem: o.ordem ?? null, atualizado_em: new Date().toISOString() })),
+    { onConflict: "id" }
+  );
+  return !error;
+}
+
 // ---------------------------------------------------------------
 // oportunidades de upsell apagadas do Hub (no ClickUp continuam)
 // ---------------------------------------------------------------
