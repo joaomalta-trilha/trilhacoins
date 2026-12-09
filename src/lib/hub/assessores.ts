@@ -107,6 +107,17 @@ export interface LinhaDoAssessor {
   /** oportunidades de upsell registradas no período */
   oportunidades: number;
   coins: { saldo: number; pctNivel: number; proximoNivel: string | null } | null;
+  /** SLA de resposta e contato proativo no WhatsApp; null sem a leitura */
+  atendimento?: ContaDoAtendimento | null;
+}
+
+/** O que a tabela mostra do atendimento no WhatsApp (somável no total). */
+export interface ContaDoAtendimento {
+  slaNoPrazo: number;
+  slaDecididas: number;
+  proativoNaMeta: number;
+  proativoSemanas: number;
+  clientesComGrupo: number;
 }
 
 export interface GrupoDeAssessores {
@@ -136,6 +147,8 @@ export interface TotaisDoGrupo {
   oportunidades: number;
   /** soma das tarefas de quem tem a conta; null se ninguém do grupo tem */
   tarefas: ResumoDeTarefas | null;
+  /** soma do atendimento de quem tem a conta; null se ninguém do grupo tem */
+  atendimento: ContaDoAtendimento | null;
 }
 
 /**
@@ -159,6 +172,7 @@ export function somarGrupo(
       reunioes: linhas.reduce((s, l) => s + l.reunioes.reunioes, 0),
     },
     oportunidades: linhas.reduce((s, l) => s + l.oportunidades, 0),
+    atendimento: somarAtendimento(linhas.map((l) => l.atendimento).filter((a): a is ContaDoAtendimento => !!a)),
     tarefas: comTarefas.length
       ? {
           decididas: somar("decididas"),
@@ -169,5 +183,17 @@ export function somarGrupo(
           vencidasAbertas: somar("vencidasAbertas"),
         }
       : null,
+  };
+}
+
+function somarAtendimento(contas: readonly ContaDoAtendimento[]): ContaDoAtendimento | null {
+  if (contas.length === 0) return null;
+  const somar = (campo: keyof ContaDoAtendimento) => contas.reduce((s, c) => s + c[campo], 0);
+  return {
+    slaNoPrazo: somar("slaNoPrazo"),
+    slaDecididas: somar("slaDecididas"),
+    proativoNaMeta: somar("proativoNaMeta"),
+    proativoSemanas: somar("proativoSemanas"),
+    clientesComGrupo: somar("clientesComGrupo"),
   };
 }

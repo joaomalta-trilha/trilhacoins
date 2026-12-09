@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { slugificar } from "@/lib/hub/texto";
 import { type NotasCriterios, lerNotasCriterios } from "@/lib/hub/exigencia";
 import type { MensagemDoGrupo } from "@/lib/hub/whatsapp";
+import type { MensagemDeAtendimento } from "@/lib/hub/atendimento";
 
 // Camada de dados do Hub (clientes, dossiês, liberações, conteúdos e
 // diretório de pessoas). Mesma regra do repo do Coins: quem decide o
@@ -910,4 +911,67 @@ export async function receberMensagensWhatsApp(
   if (error.code === "28000") return "chave-invalida";
   if (faltaMigracao(error) || error.code === "P0001") return "nao-configurado";
   throw new Error(error.message);
+}
+
+// ---------------------------------------------------------------
+// atendimento no WhatsApp: SLA e contato proativo (migration 0016)
+// ---------------------------------------------------------------
+
+export type LeituraAtendimento =
+  | { ok: true; mensagens: MensagemDeAtendimento[]; grupoDesde: Map<string, number> }
+  | { ok: false; motivo: "migracao" };
+
+/**
+ * As mensagens dos grupos dos clientes entre `desde` e `ate`, já com quem
+ * falou (cliente, Trilha ou automação; para a Trilha, o assessor da pessoa),
+ * e desde quando cada cliente tem grupo ligado. O texto não sai do banco.
+ * O RLS só deixa ler os clientes que a pessoa pode ver.
+ */
+export async function lerAtendimento(clienteIds: readonly string[], desde: number, ate: number): Promise<LeituraAtendimento> {
+  if (clienteIds.length === 0) return { ok: true, mensagens: [], grupoDesde: new Map() };
+  const supabase = await createClient();
+  const grupos = await supabase.rpc("grupos_whatsapp_dos_clientes");
+  if (grupos.error) {
+    if (faltaMigracao(grupos.error)) return { ok: false, motivo: "migracao" };
+    lancarSeErro(grupos.error);
+  }
+  const quero = new Set(clienteIds);
+  const grupoDesde = new Map<string, number>();
+  for (const g of (grupos.data ?? []) as { cliente_id: string; desde: string }[]) {
+    if (quero.has(g.cliente_id)) grupoDesde.set(g.cliente_id, Date.parse(g.desde));
+  }
+  const comGrupo = [...grupoDesde.keys()];
+  if (comGrupo.length === 0) return { ok: true, mensagens: [], grupoDesde };
+
+  const [remetentes, pessoas] = await Promise.all([listarRemetentesWhatsApp(), diretorioPessoas().catch(() => [])]);
+  const assessorDaPessoa = new Map(pessoas.map((p) => [p.id, p.assessorId]));
+  const daTrilha = new Map(remetentes.filter((r) => r.usuarioId).map((r) => [r.id, r.usuarioId as string]));
+
+  type Linha = { cliente_id: string; remetente: string | null; do_numero_da_trilha: boolean; enviada_pela_api: boolean; quando: string };
+  const linhas: Linha[] = [];
+  for (let de = 0; de < 50_000; de += 1000) {
+    const { data, error } = await supabase
+      .from("whatsapp_mensagens")
+      .select("cliente_id, remetente, do_numero_da_trilha, enviada_pela_api, quando")
+      .in("cliente_id", comGrupo)
+      .gte("quando", new Date(desde).toISOString())
+      .lt("quando", new Date(ate).toISOString())
+      .order("quando")
+      .range(de, de + 999);
+    lancarSeErro(error);
+    linhas.push(...((data ?? []) as Linha[]));
+    if (!data || data.length < 1000) break;
+  }
+
+  const mensagens: MensagemDeAtendimento[] = linhas.map((l) => {
+    const usuario = l.remetente ? daTrilha.get(l.remetente) : undefined;
+    const quem = l.enviada_pela_api ? "automacao" : usuario || l.do_numero_da_trilha ? "trilha" : "cliente";
+    return {
+      cliente: l.cliente_id,
+      quando: Date.parse(l.quando),
+      quem,
+      assessorDoRemetente: usuario ? (assessorDaPessoa.get(usuario) ?? null) : null,
+    };
+  });
+  return { ok: true, mensagens, grupoDesde };
 }

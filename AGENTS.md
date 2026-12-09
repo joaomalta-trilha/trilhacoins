@@ -77,6 +77,15 @@ Regras do Hub, além das do Coins abaixo:
   `sender_pn` que vem atrás de um id `@lid`) ou a marcação da gestão.
   `UAZAPI_URL` (https://<conta>.uazapi.com) e `UAZAPI_TOKEN` só no servidor
   (Vercel e `.env.local`).
+- SLA de resposta e contato proativo (fase 4, etapa 3): regras em
+  `src/lib/hub/atendimento.ts`, decididas pela diretoria em 09/12/2026.
+  SLA: qualquer pessoa da Trilha responde o cliente em até 2h úteis (seg a
+  sex, 8h às 19h de Maceió); mensagens seguidas do cliente são uma espera.
+  Proativo: mensagem do assessor do cliente com o cliente calado há 2h
+  (corridas), no máximo uma por dia; meta 3 por semana (seg a dom), contada
+  por semana de cliente desde o grupo ligado. Automação não conta. O
+  assessor sabe quais clientes têm grupo pela função
+  `grupos_whatsapp_dos_clientes()` (migration 0016).
 - Regras puras do Hub ficam em `src/lib/hub/` com teste ao lado; o banco só
   é acessado por `src/lib/data/hub.ts` e `src/lib/data/repo.ts`.
 - Migrations novas: idempotentes e aditivas — a diretoria roda no SQL

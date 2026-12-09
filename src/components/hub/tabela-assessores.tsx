@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
   type GrupoDeAssessores,
   type LinhaDoAssessor,
+  type ContaDoAtendimento,
   type ResumoDeTarefas,
   type TotaisDoGrupo,
   somarGrupo,
@@ -26,6 +27,8 @@ const COLUNAS: { titulo: string; quando: string }[] = [
   { titulo: "No prazo", quando: "no período" },
   { titulo: "Adiadas", quando: "no período" },
   { titulo: "Sem vencimento", quando: "hoje" },
+  { titulo: "SLA de resposta", quando: "no período" },
+  { titulo: "Contato proativo", quando: "no período" },
   { titulo: "Reuniões", quando: "no período" },
   { titulo: "Carteira", quando: "hoje" },
   { titulo: "Coins", quando: "saldo de hoje" },
@@ -132,6 +135,44 @@ function CelulasDeTarefas({ t, estado }: { t: ResumoDeTarefas | null | undefined
   );
 }
 
+/** SLA de resposta e contato proativo: as duas colunas do WhatsApp. */
+function CelulasDoAtendimento({ a }: { a: ContaDoAtendimento | null | undefined }) {
+  if (!a || a.clientesComGrupo === 0) {
+    const nota = a ? "sem grupo ligado" : undefined;
+    return (
+      <>
+        <td>
+          <Vazio nota={nota} />
+        </td>
+        <td>
+          <Vazio nota={nota} />
+        </td>
+      </>
+    );
+  }
+  return (
+    <>
+      <td>
+        {a.slaDecididas ? (
+          <Kpi valor={`${rotuloPct(a.slaNoPrazo, a.slaDecididas)}%`} nota={`${a.slaNoPrazo} de ${a.slaDecididas}`} />
+        ) : (
+          <Vazio nota="sem mensagem" />
+        )}
+      </td>
+      <td>
+        {a.proativoSemanas ? (
+          <Kpi
+            valor={`${rotuloPct(a.proativoNaMeta, a.proativoSemanas)}%`}
+            nota={`${a.proativoNaMeta} de ${a.proativoSemanas} semanas`}
+          />
+        ) : (
+          <Vazio nota="semana em curso" />
+        )}
+      </td>
+    </>
+  );
+}
+
 function CelulaReunioes({ conta }: { conta: LinhaDoAssessor["reunioes"] | null }) {
   if (!conta) return <Vazio />;
   if (!conta.clientes) return <Vazio nota="sem cliente ativo" />;
@@ -166,6 +207,7 @@ function LinhaDaTabela({
         </span>
       </th>
       <CelulasDeTarefas t={t} estado={estado} />
+      <CelulasDoAtendimento a={l.atendimento} />
       <td>
         <CelulaReunioes conta={reunioesOk ? l.reunioes : null} />
       </td>
@@ -209,6 +251,7 @@ function LinhaDeTotal({
         </span>
       </th>
       <CelulasDeTarefas t={estado.estado === "ok" ? total.tarefas : undefined} estado={estado} />
+      <CelulasDoAtendimento a={total.atendimento} />
       <td>
         <CelulaReunioes conta={reunioesOk ? total.reunioes : null} />
       </td>

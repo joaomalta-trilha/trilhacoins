@@ -20,6 +20,7 @@ import {
   MigracaoPendenteError,
   type ClienteRow,
   clickupDoAssessor,
+  lerAtendimento,
   listarClientes,
   listarOportunidadesOcultas,
   obterDossiesDe,
@@ -38,6 +39,7 @@ import { type Prioridade, type TarefaDoAssessor, diasDeAtraso, faixaDaMeta, medi
 import { metaPorCodigo } from "@/lib/trilhacoins";
 import { registradasNoPeriodo, resumirOportunidades, semOcultas, vincularOportunidades } from "@/lib/hub/oportunidades";
 import { paraFazerDoAssessor } from "@/lib/hub/inicio";
+import { type ResumoDoAtendimento, janelaDoAtendimento, resumirAtendimento } from "@/lib/hub/atendimento";
 import {
   contarClientesComReuniao,
   contarReunioesNoPeriodo,
@@ -233,7 +235,8 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
     return buscarTarefasDoAssessor({ nome: alvo.nome, clickupUserId }, periodo, agora);
   };
 
-  const [painel, dossies, leitura, oportunidades, ocultas, leituraTarefas, opcoesClickUp] = await Promise.all([
+  const janela = janelaDoAtendimento(periodo, agora);
+  const [painel, dossies, leitura, oportunidades, ocultas, leituraTarefas, opcoesClickUp, leituraWhats] = await Promise.all([
     alvo ? obterPainelAssessor(alvo.id).catch(() => undefined) : Promise.resolve(undefined),
     migracaoPendente ? Promise.resolve(new Map<string, string>()) : obterDossiesDe(clientes.map((c) => c.id)),
     alvo && !migracaoPendente ? buscarReunioes(agora, periodo.inicio) : Promise.resolve(null),
@@ -243,7 +246,32 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
       : Promise.resolve(new Set<string>()),
     lerTarefas(),
     alvo && !migracaoPendente ? buscarOpcoesDoCampoClientes() : Promise.resolve(null),
+    alvo && !migracaoPendente
+      ? lerAtendimento(
+          clientes.map((c) => c.id),
+          janela.desde,
+          janela.ate
+        ).catch(() => null)
+      : Promise.resolve(null),
   ]);
+  // SLA de resposta e contato proativo nos grupos do WhatsApp ligados aos clientes ativos
+  const atendimento: ResumoDoAtendimento | null =
+    leituraWhats?.ok && alvo
+      ? resumirAtendimento({
+          mensagens: leituraWhats.mensagens,
+          grupoDesde: leituraWhats.grupoDesde,
+          clientes: clientes.map((c) => ({ id: c.id, assessorId: alvo.id })),
+          periodo,
+          agora,
+        })
+      : null;
+  const avisoWhats = !leituraWhats
+    ? "O WhatsApp não respondeu agora"
+    : !leituraWhats.ok
+      ? "Aguardando a atualização do banco"
+      : atendimento && atendimento.clientesComGrupo === 0
+        ? "Nenhum grupo dos seus clientes ligado ainda"
+        : null;
 
   // no prazo (a meta 3.4), adiadas (tag "adiado") e sem vencimento, só nas listas de trabalho do assessor
   const tarefas = leituraTarefas?.ok ? medirTarefas({ tarefas: leituraTarefas.tarefas, agora, periodo }) : null;
@@ -468,16 +496,37 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
 
             <div className="card">
               <div className="card-hd">
-                <Ic>
+                <Ic ponto={(atendimento?.sla.esperandoAgora ?? 0) > 0}>
                   <MessageCircle strokeWidth={1.6} />
                 </Ic>
               </div>
               <div className="card-t">
-                SLA de resposta no grupo
-                <small>meta: responder o cliente em até 2h úteis</small>
+                SLA de resposta no grupo · {periodo.nome}
+                <small>
+                  {atendimento && atendimento.sla.esperandoAgora > 0
+                    ? `${plural(atendimento.sla.esperandoAgora, "cliente esperando", "clientes esperando")} resposta agora`
+                    : "meta: responder o cliente em até 2h úteis"}
+                </small>
               </div>
               <div className="card-ft">
-                <span className="em-breve-rotulo">Aguardando a conexão do WhatsApp</span>
+                {atendimento && !avisoWhats ? (
+                  atendimento.sla.decididas > 0 ? (
+                    <span className="num">
+                      {rotuloPct(atendimento.sla.noPrazo, atendimento.sla.decididas)}%
+                      <small>
+                        {atendimento.sla.noPrazo} de {atendimento.sla.decididas} {periodo.noPeriodo}
+                      </small>
+                    </span>
+                  ) : (
+                    <span className="num palavra">
+                      {atendimento.sla.esperandoAgora > 0
+                        ? "Respostas ainda dentro do prazo"
+                        : `Nenhuma mensagem de cliente ${periodo.noPeriodo}`}
+                    </span>
+                  )
+                ) : (
+                  <span className="em-breve-rotulo">{avisoWhats}</span>
+                )}
               </div>
             </div>
 
@@ -488,11 +537,27 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
                 </Ic>
               </div>
               <div className="card-t">
-                Contato proativo
+                Contato proativo · {periodo.nome}
                 <small>meta: 3 por semana em cada cliente</small>
               </div>
               <div className="card-ft">
-                <span className="em-breve-rotulo">Aguardando a conexão do WhatsApp</span>
+                {atendimento && !avisoWhats ? (
+                  atendimento.proativo.semanas > 0 ? (
+                    <span className="num">
+                      {rotuloPct(atendimento.proativo.naMeta, atendimento.proativo.semanas)}%
+                      <small>
+                        {atendimento.proativo.naMeta} de {atendimento.proativo.semanas} semanas de cliente na meta
+                      </small>
+                    </span>
+                  ) : (
+                    <span className="num palavra">
+                      {plural(atendimento.proativo.contatos, "contato", "contatos")}
+                      <small>a primeira semana fecha no domingo</small>
+                    </span>
+                  )
+                ) : (
+                  <span className="em-breve-rotulo">{avisoWhats}</span>
+                )}
               </div>
             </div>
 

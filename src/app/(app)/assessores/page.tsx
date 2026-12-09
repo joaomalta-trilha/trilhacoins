@@ -8,6 +8,7 @@ import {
   clickupDosAssessores,
   coordenadorasDosAssessores,
   diretorioPessoas,
+  lerAtendimento,
   listarClientes,
   listarOportunidadesOcultas,
 } from "@/lib/data/hub";
@@ -19,6 +20,7 @@ import { OPCOES_DE_PERIODO, type Periodo, lerChavePeriodo, montarPeriodo } from 
 import { contarReunioesNoPeriodo, reunioesPorCliente } from "@/lib/hub/reunioes";
 import { registradasNoPeriodo, semOcultas, vincularOportunidades } from "@/lib/hub/oportunidades";
 import { medirTarefas } from "@/lib/hub/tarefas";
+import { janelaDoAtendimento, resumirAtendimento } from "@/lib/hub/atendimento";
 import {
   type GrupoDeAssessores,
   type LinhaDoAssessor,
@@ -162,6 +164,31 @@ export default async function AssessoresPage({ searchParams }: { searchParams: P
   const { porCliente } = reunioesPorCliente(reunioes.ok ? reunioes.reunioes : [], clientes);
   const semApagadas = oportunidades.ok ? semOcultas(oportunidades.oportunidades, ocultas) : [];
   const painelDe = new Map(paineis.map((p) => [p.assessorId, p]));
+  // SLA e contato proativo: uma leitura das mensagens de todos os clientes ativos
+  const janela = janelaDoAtendimento(periodo, agora);
+  const whats = await lerAtendimento(
+    ativos.map((c) => c.id),
+    janela.desde,
+    janela.ate
+  ).catch(() => null);
+
+  const contaDoAtendimento = (doAssessor: ClienteRow[], assessorId: string) => {
+    if (!whats?.ok) return null;
+    const r = resumirAtendimento({
+      mensagens: whats.mensagens,
+      grupoDesde: whats.grupoDesde,
+      clientes: doAssessor.map((c) => ({ id: c.id, assessorId })),
+      periodo,
+      agora,
+    });
+    return {
+      slaNoPrazo: r.sla.noPrazo,
+      slaDecididas: r.sla.decididas,
+      proativoNaMeta: r.proativo.naMeta,
+      proativoSemanas: r.proativo.semanas,
+      clientesComGrupo: r.clientesComGrupo,
+    };
+  };
 
   const linhas: LinhaDoAssessor[] = assessores.map((a) => {
     const daCarteira = clientes.filter((c) => c.assessorId === a.id);
@@ -179,6 +206,7 @@ export default async function AssessoresPage({ searchParams }: { searchParams: P
         periodo
       ),
       coins: painel ? { saldo: painel.saldo, pctNivel: painel.pctNivel, proximoNivel: painel.proximoNivel } : null,
+      atendimento: whats?.ok ? contaDoAtendimento(doAssessor, a.id) : null,
     };
   });
   const grupos = agruparPorSquad(linhas, squads);
@@ -228,9 +256,9 @@ export default async function AssessoresPage({ searchParams }: { searchParams: P
         <span className="periodo-intervalo">{capitalizar(periodo.intervalo)}</span>
       </div>
       <p className="assessores-nota">
-        No prazo, adiadas, reuniões e oportunidades seguem o período; sem vencimento, carteira e coins são o retrato de hoje.
-        Tarefas só das listas de trabalho do assessor no ClickUp. SLA de resposta e contato proativo entram quando o
-        WhatsApp for conectado.
+        No prazo, adiadas, SLA, contato proativo, reuniões e oportunidades seguem o período; sem vencimento, carteira e
+        coins são o retrato de hoje. Tarefas só das listas de trabalho do assessor no ClickUp. SLA e contato proativo vêm
+        dos grupos do WhatsApp ligados aos clientes ativos.
       </p>
 
       {assessores.length === 0 ? (
