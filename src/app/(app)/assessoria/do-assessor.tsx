@@ -1,8 +1,16 @@
 import type { ContextoHub } from "@/lib/hub/contexto";
-import { type ClienteRow, MigracaoPendenteError, clickupDoAssessor, listarClientes, obterDossiesDe } from "@/lib/data/hub";
+import {
+  type ClienteRow,
+  MigracaoPendenteError,
+  clickupDoAssessor,
+  lerAtendimento,
+  listarClientes,
+  obterDossiesDe,
+} from "@/lib/data/hub";
+import { inicioDaSemana, indicadoresPorCliente, rotuloDeDuracao } from "@/lib/hub/atendimento";
 import { type LeituraTarefas, buscarOpcoesDoCampoClientes, buscarReunioes, buscarTarefasDoAssessor } from "@/lib/data/clickup";
 import { FUSO_MACEIO, diaEmMaceio, limitesDoMes } from "@/lib/hub/periodo";
-import { type TarefaDoAssessor, clienteDasTarefas, medirTarefas, tarefasDoDia } from "@/lib/hub/tarefas";
+import { type TarefaDoAssessor, clienteDasTarefas, medirTarefas, rotuloPct, tarefasDoDia } from "@/lib/hub/tarefas";
 import { contaNaBase } from "@/lib/hub/central-clientes";
 import {
   contarClientesComReuniao,
@@ -14,7 +22,7 @@ import {
 import { AvisoMigracao, Cena, PaginaTopo } from "@/components/hub/basicos";
 import { type DiaDaSemana, TarefasDaSemana } from "@/components/hub/tarefas-da-semana";
 import { type LinhaDeTarefa, linhaAtrasada, linhaDoDia } from "@/components/hub/lista-tarefas";
-import { ReunioesDoMes } from "@/components/hub/reunioes-mes";
+import { type ExtrasDoCliente, ReunioesDoMes } from "@/components/hub/reunioes-mes";
 import {
   AvisoLeituraClickUp,
   CartaoReunioesDoMes,
@@ -68,6 +76,52 @@ function montarTarefasDaTela(
   return { hoje, semana, atrasadas, porDia, aviso: null };
 }
 
+/** Proativo na semana, SLA médio e tarefas de cada cliente da carteira, prontos para a tabela. */
+function montarExtras(
+  carteira: ClienteRow[],
+  assessorId: string,
+  whats: Awaited<ReturnType<typeof lerAtendimento>> | null,
+  leituraTarefas: LeituraTarefas | null,
+  periodo: { inicio: number; fim: number },
+  agora: Date
+): Record<string, ExtrasDoCliente> {
+  const atendimento = whats?.ok
+    ? indicadoresPorCliente({
+        mensagens: whats.mensagens,
+        grupoDesde: whats.grupoDesde,
+        clientes: carteira.map((c) => ({ id: c.id, assessorId })),
+        periodo,
+        agora,
+      })
+    : null;
+  const tarefas = leituraTarefas?.ok ? medirTarefas({ tarefas: leituraTarefas.tarefas, agora }) : null;
+  const doCliente = (lista: TarefaDoAssessor[], opcao: string | null) =>
+    opcao ? lista.filter((t) => t.clienteOpcao && t.clienteOpcao.toLowerCase() === opcao.toLowerCase()).length : 0;
+  const extras: Record<string, ExtrasDoCliente> = {};
+  for (const c of carteira) {
+    const a = atendimento?.get(c.id);
+    extras[c.id] = {
+      proativo: a?.temGrupo ? a.proativoNaSemana : null,
+      sla: a?.temGrupo
+        ? {
+            media: a.sla.mediaMs !== null ? rotuloDeDuracao(a.sla.mediaMs) : null,
+            pct: a.sla.decididas ? rotuloPct(a.sla.noPrazo, a.sla.decididas) : null,
+            noPrazo: a.sla.noPrazo,
+            decididas: a.sla.decididas,
+            esperando: a.sla.esperandoDesde !== null ? `há ${rotuloDeDuracao(agora.getTime() - a.sla.esperandoDesde)}` : null,
+          }
+        : null,
+      tarefas: tarefas
+        ? {
+            atrasadas: doCliente(tarefas.vencidasAbertas, c.clickupClienteOpcao),
+            hoje: doCliente(tarefas.paraHoje, c.clickupClienteOpcao),
+          }
+        : null,
+    };
+  }
+  return extras;
+}
+
 /**
  * Assessoria, na experiência do assessor: o trabalho da semana com a
  * carteira. Primeiro as tarefas do ClickUp (as atrasadas e as de um dia,
@@ -95,11 +149,22 @@ export async function AssessoriaDoAssessor({ ctx, pedido }: { ctx: ContextoHub; 
     const clickupUserId = await clickupDoAssessor(alvo.id).catch(() => null);
     return buscarTarefasDoAssessor({ nome: alvo.nome, clickupUserId }, limitesDoMes(agora), agora);
   };
-  const [dossies, leitura, leituraTarefas, opcoes] = await Promise.all([
+  // o mês da tela (para o SLA) e a semana de hoje (para o contato proativo)
+  const [anoTela, mesTela] = mes.split("-").map(Number);
+  const periodoDoMes = { inicio: Date.UTC(anoTela, mesTela - 1, 1) + FUSO_MACEIO, fim: Date.UTC(anoTela, mesTela, 1) + FUSO_MACEIO };
+  const desdeWhats = Math.min(periodoDoMes.inicio, inicioDaSemana(agora.getTime())) - 86_400_000;
+  const [dossies, leitura, leituraTarefas, opcoes, whats] = await Promise.all([
     migracaoPendente ? Promise.resolve(new Map<string, string>()) : obterDossiesDe(carteira.map((c) => c.id)),
     alvo && !migracaoPendente ? buscarReunioes(agora) : Promise.resolve(null),
     lerTarefas(),
     alvo && !migracaoPendente ? buscarOpcoesDoCampoClientes() : Promise.resolve(null),
+    alvo && !migracaoPendente
+      ? lerAtendimento(
+          carteira.map((c) => c.id),
+          desdeWhats,
+          agora.getTime() + 3_600_000
+        ).catch(() => null)
+      : Promise.resolve(null),
   ]);
   const tarefasDaTela = montarTarefasDaTela(leituraTarefas, opcoes?.ok ? opcoes.opcoes : [], visiveis, agora);
   // o vínculo considera todos os clientes visíveis (um grupo pode ter cliente fora da carteira)
@@ -116,6 +181,7 @@ export async function AssessoriaDoAssessor({ ctx, pedido }: { ctx: ContextoHub; 
   const conta = contarClientesComReuniao(linhas);
   const { esperadas, cumpridas } = contasDoCartao(linhas);
   const vencidas = vencidasDoMes(porCliente, carteira, mes);
+  const extras = alvo ? montarExtras(carteira, alvo.id, whats, leituraTarefas, periodoDoMes, agora) : undefined;
 
   return (
     <Cena>
@@ -155,7 +221,7 @@ export async function AssessoriaDoAssessor({ ctx, pedido }: { ctx: ContextoHub; 
       {alvo && (
         <section className="reunioes-secao" id="reunioes" aria-labelledby="t-reunioes">
           <div className="reunioes-cab">
-            <h2 id="t-reunioes">Reuniões</h2>
+            <h2 id="t-reunioes">Visão geral dos clientes</h2>
             <NavMeses
               caminho="/assessoria"
               ancora="#reunioes"
@@ -166,7 +232,7 @@ export async function AssessoriaDoAssessor({ ctx, pedido }: { ctx: ContextoHub; 
             />
           </div>
           {leitura && !leitura.ok && <AvisoLeituraClickUp motivo={leitura.motivo} detalhe={leitura.detalhe} />}
-          {leitura?.ok && <ReunioesDoMes linhas={linhas} gestao={false} lidasEm={leitura.lidasEm} />}
+          {leitura?.ok && <ReunioesDoMes linhas={linhas} gestao={false} lidasEm={leitura.lidasEm} extras={extras} />}
         </section>
       )}
 

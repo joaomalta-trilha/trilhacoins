@@ -4938,6 +4938,33 @@ table.tabela-assessores {
   color: var(--dark-muted);
 }
 
+/* Assessoria do assessor: visão geral dos clientes */
+.indicador-cel {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.indicador-cel > b {
+  font: 400 22px/1.1 var(--fonte);
+  color: var(--ink);
+}
+.indicador-cel small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.indicador-cel .quando-link {
+  color: var(--muted);
+}
+.tarefas-atrasadas {
+  font-weight: 500;
+  color: #b8380f;
+}
+.tabela-reunioes.visao-geral th small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 /* Assessores (gestão): cadastro, transferir carteira, arquivar */
 .cadastro-assessores {
   margin-top: 72px;

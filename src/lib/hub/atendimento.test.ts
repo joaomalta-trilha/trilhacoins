@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   type MensagemDeAtendimento,
   contarProativo,
+  horasUteisEntre,
+  indicadoresPorCliente,
+  rotuloDeDuracao,
   contarSla,
   contatosProativos,
   esperasDeResposta,
@@ -123,5 +126,46 @@ describe("contato proativo", () => {
   it("semana começa na segunda 0h de Maceió", () => {
     expect(inicioDaSemana(em(13, 23))).toBe(em(7, 0));
     expect(inicioDaSemana(em(14, 0))).toBe(em(14, 0));
+  });
+});
+
+describe("visão geral do cliente", () => {
+  it("horas úteis entre dois instantes", () => {
+    expect(horasUteisEntre(em(8, 10), em(8, 11, 30))).toBe(1.5 * H);
+    expect(horasUteisEntre(em(8, 18), em(9, 9))).toBe(2 * H);
+    expect(horasUteisEntre(em(11, 18), em(14, 8, 30))).toBe(1.5 * H);
+  });
+
+  it("proativo na semana, SLA médio e quem está esperando", () => {
+    const mapa = indicadoresPorCliente({
+      mensagens: [
+        tri("a", em(7, 9), "ass-1"),
+        tri("a", em(9, 9), "ass-1"),
+        cli("a", em(9, 10)),
+        tri("a", em(9, 10, 30)), // 30 min
+        cli("a", em(9, 14)),
+        tri("a", em(9, 15, 30)), // 1h30
+        cli("a", em(10, 14)), // esperando
+      ],
+      grupoDesde: new Map([["a", em(1, 0)]]),
+      clientes: [
+        { id: "a", assessorId: "ass-1" },
+        { id: "b", assessorId: "ass-1" },
+      ],
+      periodo: { inicio: em(1, 0), fim: em(32, 0) },
+      agora: new Date(em(10, 15)),
+    });
+    expect(mapa.get("a")).toEqual({
+      temGrupo: true,
+      proativoNaSemana: 2,
+      sla: { decididas: 2, noPrazo: 2, mediaMs: 1 * H, esperandoDesde: em(10, 14) },
+    });
+    expect(mapa.get("b")?.temGrupo).toBe(false);
+  });
+
+  it("rótulo da duração", () => {
+    expect(rotuloDeDuracao(45 * 60_000)).toBe("45 min");
+    expect(rotuloDeDuracao(70 * 60_000)).toBe("1h10");
+    expect(rotuloDeDuracao(3 * H)).toBe("3h");
   });
 });

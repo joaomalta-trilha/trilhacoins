@@ -20,6 +20,16 @@ import { RolagemX } from "@/components/rolagem-x";
 
 export type { LinhaReuniao, ReuniaoCurta };
 
+/** Indicadores gerais de um cliente na visão geral da carteira do assessor (já prontos para mostrar). */
+export interface ExtrasDoCliente {
+  /** contatos proativos na semana de hoje; null sem grupo do WhatsApp ligado */
+  proativo: number | null;
+  /** null sem grupo do WhatsApp ligado */
+  sla: { media: string | null; pct: string | null; noPrazo: number; decididas: number; esperando: string | null } | null;
+  /** null sem a leitura do ClickUp */
+  tarefas: { atrasadas: number; hoje: number } | null;
+}
+
 type Filtro = "todos" | "atencao" | "em-dia";
 
 const ROTULO_SITUACAO: Record<SituacaoDoMes, { texto: string; tom: string }> = {
@@ -34,6 +44,12 @@ const ROTULO_SITUACAO: Record<SituacaoDoMes, { texto: string; tom: string }> = {
 const PESO: Record<SituacaoDoMes, number> = { vencida: 0, falta: 1, agendada: 2, "sem-previsao": 3, "em-dia": 4 };
 
 const COLUNAS = ["Cliente", "No mês", "Próxima", "Última", "Situação"];
+const COLUNAS_VISAO_GERAL = ["Cliente", "Reuniões no mês", "Contato proativo", "SLA de resposta", "Tarefas", "Situação"];
+const SUB_VISAO_GERAL: Record<string, string> = {
+  "Contato proativo": "nesta semana",
+  "SLA de resposta": "média no mês",
+  Tarefas: "no ClickUp",
+};
 
 function pedeAtencao(l: LinhaReuniao): boolean {
   return l.ligado && (l.situacao === "vencida" || l.situacao === "falta");
@@ -96,8 +112,126 @@ export function ContaClientes({ conta, forte = false }: { conta: ContaDoGrupo; f
   );
 }
 
-function LinhaCliente({ l }: { l: LinhaReuniao }) {
+/** As células da visão geral: proativo na semana, SLA médio e tarefas. */
+function CelulasExtras({ e }: { e: ExtrasDoCliente | undefined }) {
+  const semGrupo = <span className="vazio-cel">sem grupo</span>;
+  return (
+    <>
+      <td>
+        {e?.proativo == null ? (
+          semGrupo
+        ) : (
+          <span className="no-mes">
+            <b>
+              {e.proativo}
+              <small> de 3</small>
+            </b>
+            <span className="pontos-mes" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <i key={i} className={i < (e.proativo ?? 0) ? "ponto-feito" : "ponto-falta"} />
+              ))}
+            </span>
+          </span>
+        )}
+      </td>
+      <td>
+        {!e?.sla ? (
+          semGrupo
+        ) : (
+          <span className="indicador-cel">
+            {e.sla.media ? (
+              <b>{e.sla.media}</b>
+            ) : e.sla.esperando ? null : (
+              <span className="vazio-cel">{e.sla.decididas ? "sem resposta" : "sem mensagem"}</span>
+            )}
+            {e.sla.pct !== null && (
+              <small>
+                {e.sla.pct}% no prazo · {e.sla.noPrazo} de {e.sla.decididas}
+              </small>
+            )}
+            {e.sla.esperando && <span className="chip chip-acento">Esperando {e.sla.esperando}</span>}
+          </span>
+        )}
+      </td>
+      <td>
+        {!e?.tarefas ? (
+          <span className="vazio-cel">—</span>
+        ) : e.tarefas.atrasadas + e.tarefas.hoje === 0 ? (
+          <span className="vazio-cel">nada pendente</span>
+        ) : (
+          <span className="indicador-cel">
+            {e.tarefas.atrasadas > 0 && (
+              <span className="tarefas-atrasadas">
+                {e.tarefas.atrasadas} {e.tarefas.atrasadas === 1 ? "atrasada" : "atrasadas"}
+              </span>
+            )}
+            {e.tarefas.hoje > 0 && <small>{e.tarefas.hoje} pra hoje</small>}
+          </span>
+        )}
+      </td>
+    </>
+  );
+}
+
+function LinhaCliente({ l, extras }: { l: LinhaReuniao; extras?: ExtrasDoCliente | null }) {
   const sit = ROTULO_SITUACAO[l.situacao];
+  if (extras !== undefined) {
+    const proxima = l.proxima ? rotuloDaData(l.proxima.data).dia : null;
+    const ultima = l.ultima ? rotuloDaData(l.ultima.data).dia : null;
+    return (
+      <tr>
+        <th scope="row">
+          <Link href={`/clientes/${l.slug}`} className="cliente-cel">
+            <span className="ic" aria-hidden="true">
+              {l.iniciais}
+            </span>
+            <span className="cliente-nome">
+              <b>{l.nome}</b>
+              <small>{l.frequencia ? `Reunião ${l.frequencia.toLowerCase()}` : "Frequência a combinar"}</small>
+            </span>
+          </Link>
+        </th>
+        <td>
+          {l.ligado ? (
+            <span className="indicador-cel">
+              <span className="no-mes">
+                <b>
+                  {l.realizadas}
+                  {l.esperadas ? <small> de {l.esperadas}</small> : null}
+                </b>
+                <Pontos l={l} />
+              </span>
+              <small>
+                {proxima ? (
+                  <a href={l.proxima!.url} target="_blank" rel="noreferrer" className="quando-link">
+                    próxima {proxima}
+                  </a>
+                ) : ultima ? (
+                  <a href={l.ultima!.url} target="_blank" rel="noreferrer" className="quando-link">
+                    última {ultima}
+                  </a>
+                ) : (
+                  "nada marcado"
+                )}
+              </small>
+            </span>
+          ) : (
+            <span className="vazio-cel">—</span>
+          )}
+        </td>
+        <CelulasExtras e={extras ?? undefined} />
+        <td>
+          {l.ligado ? (
+            <span className={`chip ${sit.tom}`}>{sit.texto}</span>
+          ) : (
+            <Link href="/clientes/clickup" className="chip chip-atencao">
+              Sem vínculo com o ClickUp
+            </Link>
+          )}
+        </td>
+      </tr>
+    );
+  }
   return (
     <tr>
       <th scope="row">
@@ -139,13 +273,14 @@ function LinhaCliente({ l }: { l: LinhaReuniao }) {
   );
 }
 
-function Cabecalho() {
+function Cabecalho({ visaoGeral = false }: { visaoGeral?: boolean }) {
   return (
     <thead>
       <tr>
-        {COLUNAS.map((c) => (
+        {(visaoGeral ? COLUNAS_VISAO_GERAL : COLUNAS).map((c) => (
           <th key={c} scope="col">
             {c}
+            {visaoGeral && SUB_VISAO_GERAL[c] && <small>{SUB_VISAO_GERAL[c]}</small>}
           </th>
         ))}
       </tr>
@@ -162,11 +297,14 @@ export function ReunioesDoMes({
   linhas,
   gestao,
   lidasEm,
+  extras,
 }: {
   linhas: LinhaReuniao[];
   /** gestão vê squads e assessores; o assessor, só a carteira dele */
   gestao: boolean;
   lidasEm: string | null;
+  /** visão geral da carteira (assessor): proativo, SLA e tarefas de cada cliente */
+  extras?: Record<string, ExtrasDoCliente>;
 }) {
   const router = useRouter();
   const [filtro, setFiltro] = useState<Filtro>("todos");
@@ -261,14 +399,16 @@ export function ReunioesDoMes({
       {!gestao ? (
         <div className="card caixa-tabela central-caixa">
           <RolagemX>
-            <table className="tabela tabela-reunioes">
+            <table className={`tabela tabela-reunioes${extras ? " visao-geral" : ""}`}>
               <caption className="sr-only">
-                Reuniões do mês por cliente: realizadas, esperadas, próxima e última.
+                {extras
+                  ? "Visão geral de cada cliente: reuniões do mês, contato proativo na semana, SLA de resposta e tarefas."
+                  : "Reuniões do mês por cliente: realizadas, esperadas, próxima e última."}
               </caption>
-              <Cabecalho />
+              <Cabecalho visaoGeral={!!extras} />
               <tbody>
                 {visiveis.map((l) => (
-                  <LinhaCliente key={l.id} l={l} />
+                  <LinhaCliente key={l.id} l={l} extras={extras ? (extras[l.id] ?? null) : undefined} />
                 ))}
               </tbody>
             </table>

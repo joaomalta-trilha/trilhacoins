@@ -244,3 +244,79 @@ export function resumirAtendimento(args: {
     clientesComGrupo: grupoDesde.size,
   };
 }
+
+/** Quanto de expediente (seg a sex, 8h às 19h) há entre dois instantes. */
+export function horasUteisEntre(de: number, ate: number): number {
+  let total = 0;
+  let t = proximoExpediente(de);
+  for (let i = 0; i < 400 && t < ate; i++) {
+    const d = local(t);
+    const fim = deLocal(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), FIM_DO_EXPEDIENTE);
+    total += Math.min(fim, ate) - t;
+    t = proximoExpediente(fim);
+  }
+  return total;
+}
+
+export interface IndicadoresDoCliente {
+  temGrupo: boolean;
+  /** contatos proativos do assessor na semana de hoje */
+  proativoNaSemana: number;
+  sla: {
+    decididas: number;
+    noPrazo: number;
+    /** tempo médio de resposta, em ms de expediente, das esperas respondidas */
+    mediaMs: number | null;
+    /** a espera aberta agora, quando o cliente está sem resposta */
+    esperandoDesde: number | null;
+  };
+}
+
+/**
+ * Os indicadores de atendimento de cada cliente para a visão geral da
+ * carteira: contato proativo na semana de hoje e o SLA das esperas que
+ * começaram no período (o mês da tela).
+ */
+export function indicadoresPorCliente(args: {
+  mensagens: readonly MensagemDeAtendimento[];
+  grupoDesde: ReadonlyMap<string, number>;
+  clientes: readonly { id: string; assessorId: string | null }[];
+  periodo: { inicio: number; fim: number };
+  agora: Date;
+}): Map<string, IndicadoresDoCliente> {
+  const t0 = args.agora.getTime();
+  const semana = inicioDaSemana(t0);
+  const assessorDoCliente = new Map(args.clientes.map((c) => [c.id, c.assessorId]));
+  const proativos = contatosProativos(args.mensagens, assessorDoCliente);
+  const esperas = esperasDeResposta(args.mensagens);
+  const resultado = new Map<string, IndicadoresDoCliente>();
+  for (const c of args.clientes) {
+    const doCliente = esperas.filter((e) => e.cliente === c.id);
+    const doPeriodo = doCliente.filter((e) => e.inicio >= args.periodo.inicio && e.inicio < args.periodo.fim);
+    const decididas = doPeriodo.filter((e) => e.respondidaEm !== null || e.prazo < t0);
+    const respondidas = doPeriodo.filter((e): e is Espera & { respondidaEm: number } => e.respondidaEm !== null);
+    const aberta = doCliente.find((e) => e.respondidaEm === null);
+    resultado.set(c.id, {
+      temGrupo: args.grupoDesde.has(c.id),
+      proativoNaSemana: proativos.filter((p) => p.cliente === c.id && p.quando >= semana).length,
+      sla: {
+        decididas: decididas.length,
+        noPrazo: decididas.filter((e) => e.respondidaEm !== null && e.respondidaEm <= e.prazo).length,
+        mediaMs: respondidas.length
+          ? Math.round(respondidas.reduce((s, e) => s + horasUteisEntre(e.inicio, e.respondidaEm), 0) / respondidas.length)
+          : null,
+        esperandoDesde: aberta ? aberta.inicio : null,
+      },
+    });
+  }
+  return resultado;
+}
+
+/** "45 min", "1h10", "12h" de uma duração em ms. */
+export function rotuloDeDuracao(ms: number): string {
+  const min = Math.max(1, Math.round(ms / 60_000));
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const resto = min % 60;
+  return resto ? `${h}h${String(resto).padStart(2, "0")}` : `${h}h`;
+}
