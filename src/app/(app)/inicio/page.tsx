@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
+  AlarmClock,
   ArrowUpRight,
-  Briefcase,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
-  CalendarOff,
+  CalendarX,
   Check,
   Coins,
   ExternalLink,
@@ -25,10 +25,16 @@ import {
   obterDossiesDe,
 } from "@/lib/data/hub";
 import { obterPainelAssessor } from "@/lib/data/repo";
-import { type LeituraTarefas, buscarOportunidades, buscarReunioes, buscarTarefasDoAssessor } from "@/lib/data/clickup";
+import {
+  type LeituraTarefas,
+  buscarOpcoesDoCampoClientes,
+  buscarOportunidades,
+  buscarReunioes,
+  buscarTarefasDoAssessor,
+} from "@/lib/data/clickup";
 import { contaNaBase } from "@/lib/hub/central-clientes";
 import { OPCOES_DE_PERIODO, lerChavePeriodo, montarPeriodo } from "@/lib/hub/periodo";
-import { type TarefaDoAssessor, faixaDaMeta, medirTarefas, rotuloPct } from "@/lib/hub/tarefas";
+import { type Prioridade, type TarefaDoAssessor, diasDeAtraso, faixaDaMeta, medirTarefas, rotuloPct } from "@/lib/hub/tarefas";
 import { metaPorCodigo } from "@/lib/trilhacoins";
 import { registradasNoPeriodo, resumirOportunidades, semOcultas, vincularOportunidades } from "@/lib/hub/oportunidades";
 import { paraFazerDoAssessor } from "@/lib/hub/inicio";
@@ -44,6 +50,7 @@ import {
 import { agoraEmMaceio, montarRotina, ritosDoDia } from "@/lib/hub/rotina";
 import { capitalizar, primeiroNome } from "@/lib/hub/texto";
 import { AvisoMigracao, Cena, Faixa, Ic, PaginaTopo, Seta } from "@/components/hub/basicos";
+import { DobraLembrada } from "@/components/hub/dobra-lembrada";
 import { EsperaDoLink } from "@/components/hub/espera-do-link";
 import { SeletorVerComo } from "@/components/hub/ver-como";
 import { Barra, fmt } from "@/components/ui";
@@ -67,20 +74,69 @@ function avisoDasTarefas(leitura: LeituraTarefas | null, ehOProprio: boolean): s
   return "O ClickUp não respondeu agora";
 }
 
-/** Uma tarefa do ClickUp na lista da faixa escura (abre no ClickUp). */
-function ItemTarefa({ t, detalhe, tom }: { t: TarefaDoAssessor; detalhe: string; tom: "acento" | "neutro" }) {
+const ROTULO_DA_PRIORIDADE: Record<Prioridade, string> = {
+  urgente: "Urgente",
+  alta: "Alta",
+  normal: "Normal",
+  baixa: "Baixa",
+};
+
+/**
+ * Tarefas do ClickUp na faixa escura, uma por linha: nome (e a lista),
+ * cliente, prazo e prioridade. Cada linha abre a tarefa no ClickUp.
+ */
+function ListaDeTarefas({
+  tarefas,
+  clienteDe,
+  prazo,
+  tom,
+}: {
+  tarefas: TarefaDoAssessor[];
+  clienteDe: (t: TarefaDoAssessor) => string | null;
+  prazo: (t: TarefaDoAssessor) => { texto: string; detalhe?: string };
+  tom: "acento" | "atencao";
+}) {
   return (
-    <li>
-      <a href={t.url} className={`para-fazer-item tom-${tom}`} target="_blank" rel="noreferrer">
-        <i className="para-fazer-ponto" aria-hidden="true" />
-        <span className="para-fazer-texto">
-          <b>{t.nome}</b>
-          <small>{detalhe}</small>
-        </span>
-        <ExternalLink strokeWidth={1.6} aria-hidden="true" />
-        <span className="sr-only">(abre no ClickUp)</span>
-      </a>
-    </li>
+    <ul className="lista-tarefas">
+      <li className="lista-tarefas-cab" aria-hidden="true">
+        <span />
+        <span>Tarefa</span>
+        <span>Cliente</span>
+        <span>Prazo</span>
+        <span>Prioridade</span>
+        <span />
+      </li>
+      {tarefas.map((t) => {
+        const cliente = clienteDe(t);
+        const p = prazo(t);
+        return (
+          <li key={t.id}>
+            <a href={t.url} className={`tarefa-linha tom-${tom}`} target="_blank" rel="noreferrer">
+              <i className="para-fazer-ponto" aria-hidden="true" />
+              <span className="tarefa-nome">
+                <b>{t.nome}</b>
+                {t.lista && <small>{t.lista}</small>}
+              </span>
+              <span className={`tarefa-cliente${cliente ? "" : " sem-valor"}`}>
+                <span className="sr-only">Cliente: </span>
+                {cliente ?? "Sem cliente"}
+              </span>
+              <span className="tarefa-prazo">
+                <span className="sr-only">Prazo: </span>
+                {p.texto}
+                {p.detalhe && <small>{p.detalhe}</small>}
+              </span>
+              <span className={`prio prio-${t.prioridade ?? "sem"}`}>
+                <span className="sr-only">Prioridade: </span>
+                {t.prioridade ? ROTULO_DA_PRIORIDADE[t.prioridade] : "Sem prioridade"}
+              </span>
+              <ExternalLink strokeWidth={1.6} aria-hidden="true" />
+              <span className="sr-only">(abre no ClickUp)</span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -137,10 +193,10 @@ function CartaoAtencao({ clientes }: { clientes: ClienteRow[] }) {
 
 /**
  * Início do assessor: o que importa para a rotina e para o Trilha Coins.
- * Tarefas do ClickUp (no prazo, adiadas, sem vencimento), atendimento no
- * WhatsApp (SLA e contato proativo, quando o número estiver conectado),
- * reuniões, carteira, coins e oportunidades; na faixa escura, o que pede
- * ação agora e as tarefas vencidas. A rotina da semana fica na Assessoria.
+ * Tarefas do ClickUp (no prazo, adiadas, atrasadas e pra hoje), atendimento
+ * no WhatsApp (SLA e contato proativo, quando o número estiver conectado),
+ * reuniões, coins e oportunidades; na faixa escura, as listas de tarefas
+ * atrasadas e pra hoje (que minimizam) e o que pede ação agora. A rotina da semana fica na Assessoria.
  *
  * O filtro de período (?periodo=) muda só os cartões com o período no
  * título (no prazo, adiadas, reuniões, oportunidades); o resto é o
@@ -169,7 +225,6 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
   // só o cliente ativo entra nas contas e no que o Início cobra; pausado (stand by) fica de fora
   const daCarteira = visiveis.filter((c) => alvo && c.assessorId === alvo.id);
   const clientes = daCarteira.filter(contaNaBase);
-  const pausados = daCarteira.filter((c) => c.status === "pausado").length;
 
   // tarefas do ClickUp do assessor: o usuário vem de Usuários ou, sem ele, do nome
   const lerTarefas = async (): Promise<LeituraTarefas | null> => {
@@ -178,7 +233,7 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
     return buscarTarefasDoAssessor({ nome: alvo.nome, clickupUserId }, periodo, agora);
   };
 
-  const [painel, dossies, leitura, oportunidades, ocultas, leituraTarefas] = await Promise.all([
+  const [painel, dossies, leitura, oportunidades, ocultas, leituraTarefas, opcoesClickUp] = await Promise.all([
     alvo ? obterPainelAssessor(alvo.id).catch(() => undefined) : Promise.resolve(undefined),
     migracaoPendente ? Promise.resolve(new Map<string, string>()) : obterDossiesDe(clientes.map((c) => c.id)),
     alvo && !migracaoPendente ? buscarReunioes(agora, periodo.inicio) : Promise.resolve(null),
@@ -187,6 +242,7 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
       ? listarOportunidadesOcultas().catch(() => new Set<string>())
       : Promise.resolve(new Set<string>()),
     lerTarefas(),
+    alvo && !migracaoPendente ? buscarOpcoesDoCampoClientes() : Promise.resolve(null),
   ]);
 
   // no prazo (a meta 3.4), adiadas (tag "adiado") e sem vencimento, só nas listas de trabalho do assessor
@@ -195,10 +251,11 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
   // a meta 3.4 do Coins é mensal: a faixa só vale para um mês
   const faixa34 =
     periodo.mensal && tarefas?.pctNoPrazo != null ? faixaDaMeta(metaPorCodigo("3.4"), tarefas.pctNoPrazo) : null;
-  const vencidasNaLista = tarefas?.vencidasAbertas.slice(0, 8) ?? [];
-  const semDataNaLista = tarefas?.semVencimento.slice(0, 6) ?? [];
-  const foraDaLista =
-    (tarefas?.vencidasAbertas.length ?? 0) + (tarefas?.semVencimento.length ?? 0) - vencidasNaLista.length - semDataNaLista.length;
+  // o cliente da tarefa: o do Hub ligado à opção do campo Clientes; sem ele, o nome da opção no ClickUp
+  const nomeDaOpcao = new Map<string, string>();
+  if (opcoesClickUp?.ok) for (const o of opcoesClickUp.opcoes) nomeDaOpcao.set(o.id.toLowerCase(), o.nome);
+  for (const c of visiveis) if (c.clickupClienteOpcao) nomeDaOpcao.set(c.clickupClienteOpcao.toLowerCase(), c.nome);
+  const clienteDaTarefa = (t: TarefaDoAssessor) => (t.clienteOpcao ? (nomeDaOpcao.get(t.clienteOpcao) ?? null) : null);
   const periodoJaAcabou = periodo.fim <= agora.getTime();
 
   const pedemAtencao = clientes
@@ -363,22 +420,22 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
               </div>
             </div>
 
-            <a href="#tarefas" className="card">
+            <a href="#atrasadas" className="card">
               <div className="card-hd">
-                <Ic ponto={(tarefas?.semVencimento.length ?? 0) > 0}>
-                  <CalendarOff strokeWidth={1.6} />
+                <Ic ponto={(tarefas?.vencidasAbertas.length ?? 0) > 0}>
+                  <CalendarX strokeWidth={1.6} />
                 </Ic>
                 <Seta />
               </div>
               <div className="card-t">
-                Tarefas sem vencimento
-                <small>toda entrega precisa de um prazo no ClickUp</small>
+                Tarefas atrasadas
+                <small>abertas com o prazo vencido, de qualquer mês</small>
               </div>
               <div className="card-ft">
                 {tarefas ? (
                   <span className="num">
-                    {tarefas.semVencimento.length}
-                    <small>{tarefas.semVencimento.length === 1 ? "tarefa aberta" : "tarefas abertas"}</small>
+                    {tarefas.vencidasAbertas.length}
+                    <small>{tarefas.vencidasAbertas.length === 1 ? "tarefa atrasada" : "tarefas atrasadas"}</small>
                   </span>
                 ) : (
                   <span className="em-breve-rotulo">{avisoTarefas}</span>
@@ -440,28 +497,28 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
               {leitura?.ok && <Barra pct={pctReunioes} />}
             </Link>
 
-            <Link href="/clientes" className="card">
+            <a href="#hoje" className="card">
               <div className="card-hd">
-                <Ic>
-                  <Briefcase strokeWidth={1.6} />
+                <Ic ponto={(tarefas?.paraHoje.length ?? 0) > 0}>
+                  <AlarmClock strokeWidth={1.6} />
                 </Ic>
                 <Seta />
               </div>
               <div className="card-t">
-                Carteira{alvo?.nivel ? ` · ${alvo.nivel}` : ""}
-                <small>
-                  {pausados > 0
-                    ? `${plural(pausados, "pausado fica", "pausados ficam")} fora da conta`
-                    : "Dossiê, contatos e rotina de cada cliente"}
-                </small>
+                Tarefas pra hoje
+                <small>abertas que vencem hoje no ClickUp</small>
               </div>
               <div className="card-ft">
-                <span className="num">
-                  {clientes.length}
-                  <small>{clientes.length === 1 ? "cliente ativo" : "clientes ativos"}</small>
-                </span>
+                {tarefas ? (
+                  <span className="num">
+                    {tarefas.paraHoje.length}
+                    <small>{tarefas.paraHoje.length === 1 ? "tarefa pra hoje" : "tarefas pra hoje"}</small>
+                  </span>
+                ) : (
+                  <span className="em-breve-rotulo">{avisoTarefas}</span>
+                )}
               </div>
-            </Link>
+            </a>
 
             {painel ? (
               <Link href="/coins" className="card">
@@ -530,7 +587,74 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
         </section>
       </Cena>
 
-      <Faixa rotulo="Para fazer e tarefas">
+      <Faixa rotulo="Tarefas e para fazer">
+        <p className="faixa-nota">
+          Tarefas abertas nas listas de trabalho do ClickUp (otimizações, relatórios, gestão das campanhas, trackeamento,
+          chatbot, designer, check-in&apos;s e onboarding). Cada uma abre no ClickUp.
+        </p>
+        <DobraLembrada
+          chave="inicio-atrasadas"
+          id="atrasadas"
+          className="faixa-bloco dobra-tarefas"
+          resumo={
+            <span className="secao-cab">
+              <h2>Tarefas atrasadas</h2>
+              {tarefas && (
+                <span className="cnt">
+                  <b>{tarefas.vencidasAbertas.length}</b>
+                  {tarefas.vencidasAbertas.length === 1 ? "tarefa" : "tarefas"}
+                </span>
+              )}
+            </span>
+          }
+        >
+          {!tarefas ? (
+            <p className="vazio-escuro">{avisoTarefas}</p>
+          ) : tarefas.vencidasAbertas.length > 0 ? (
+            <ListaDeTarefas
+              tarefas={tarefas.vencidasAbertas}
+              clienteDe={clienteDaTarefa}
+              tom="acento"
+              prazo={(t) => {
+                const dias = diasDeAtraso(t.vencimento as number, agora);
+                return { texto: diaMes(t.vencimento as number), detalhe: dias === 1 ? "há 1 dia" : `há ${dias} dias` };
+              }}
+            />
+          ) : (
+            <p className="vazio-escuro">Nenhuma tarefa atrasada. Tudo em dia.</p>
+          )}
+        </DobraLembrada>
+
+        <DobraLembrada
+          chave="inicio-hoje"
+          id="hoje"
+          className="faixa-bloco dobra-tarefas"
+          resumo={
+            <span className="secao-cab">
+              <h2>Tarefas pra hoje</h2>
+              {tarefas && (
+                <span className="cnt">
+                  <b>{tarefas.paraHoje.length}</b>
+                  {tarefas.paraHoje.length === 1 ? "tarefa" : "tarefas"}
+                </span>
+              )}
+            </span>
+          }
+        >
+          {!tarefas ? (
+            <p className="vazio-escuro">{avisoTarefas}</p>
+          ) : tarefas.paraHoje.length > 0 ? (
+            <ListaDeTarefas
+              tarefas={tarefas.paraHoje}
+              clienteDe={clienteDaTarefa}
+              tom="atencao"
+              prazo={() => ({ texto: "Hoje" })}
+            />
+          ) : (
+            <p className="vazio-escuro">Nenhuma tarefa vence hoje.</p>
+          )}
+        </DobraLembrada>
+
         <div className="faixa-bloco">
           <div className="secao-cab">
             <h2>Para fazer</h2>
@@ -571,46 +695,6 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
           )}
         </div>
 
-        <div className="faixa-bloco" id="tarefas">
-          <div className="secao-cab">
-            <h2>Tarefas no ClickUp</h2>
-            {tarefas && tarefas.vencidasAbertas.length > 0 && (
-              <span className="cnt">
-                <b>{tarefas.vencidasAbertas.length}</b>
-                {tarefas.vencidasAbertas.length === 1 ? "vencida" : "vencidas"}
-              </span>
-            )}
-            <p>
-              As abertas com o prazo vencido e as que estão sem data, nas listas de trabalho (otimizações, relatórios,
-              gestão das campanhas, trackeamento, chatbot, designer, check-in&apos;s e onboarding). Cada uma abre no
-              ClickUp.
-            </p>
-          </div>
-          {!tarefas ? (
-            <p className="vazio-escuro">{avisoTarefas}</p>
-          ) : vencidasNaLista.length + semDataNaLista.length > 0 ? (
-            <>
-              <ul className="para-fazer">
-                {vencidasNaLista.map((t) => (
-                  <ItemTarefa
-                    key={t.id}
-                    t={t}
-                    tom="acento"
-                    detalhe={`venceu em ${diaMes(t.vencimento as number)}${t.lista ? ` · ${t.lista}` : ""}`}
-                  />
-                ))}
-                {semDataNaLista.map((t) => (
-                  <ItemTarefa key={t.id} t={t} tom="neutro" detalhe={`sem vencimento${t.lista ? ` · ${t.lista}` : ""}`} />
-                ))}
-              </ul>
-              {foraDaLista > 0 && (
-                <p className="vazio-escuro">E mais {plural(foraDaLista, "tarefa", "tarefas")} no ClickUp.</p>
-              )}
-            </>
-          ) : (
-            <p className="vazio-escuro">Nenhuma tarefa vencida nem sem data: tudo com prazo e em dia.</p>
-          )}
-        </div>
       </Faixa>
     </>
   );

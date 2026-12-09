@@ -7,6 +7,9 @@ import {
   contaComoTarefa,
   ehTagDeAdiada,
   enxugarTarefaDoAssessor,
+  diasDeAtraso,
+  lerPrioridade,
+  tarefasParaHoje,
   faixaDaMeta,
   medirTarefas,
   prazoFinal,
@@ -208,5 +211,69 @@ describe("acharMembroPeloNome", () => {
     expect(acharMembroPeloNome("Pedro", membros)).toBeNull();
     expect(acharMembroPeloNome("Carla Dias", membros)).toBeNull();
     expect(acharMembroPeloNome("", membros)).toBeNull();
+  });
+});
+
+describe("tarefas pra hoje", () => {
+  it("só as abertas que vencem hoje em Maceió, da mais urgente para a menos", () => {
+    const lista = [
+      tarefa("baixa", { vencimento: em(10, 9), prioridade: "baixa" }),
+      tarefa("sem", { vencimento: venc(10) }),
+      tarefa("urgente", { vencimento: em(10, 23), prioridade: "urgente" }),
+      tarefa("feita", { vencimento: venc(10), concluida: true, concluidaEm: em(10, 11) }),
+      tarefa("ontem", { vencimento: venc(9), prioridade: "urgente" }),
+      tarefa("amanha", { vencimento: venc(11) }),
+      // 0h30 de 11/12 em Maceió é 3h30 UTC: ainda é amanhã, não hoje
+      tarefa("madrugada", { vencimento: Date.UTC(2026, 11, 11, 3, 30) }),
+    ];
+    expect(tarefasParaHoje(lista, AGORA).map((t) => t.id)).toEqual(["urgente", "baixa", "sem"]);
+    expect(medirTarefas({ tarefas: lista, agora: AGORA }).paraHoje.map((t) => t.id)).toEqual(["urgente", "baixa", "sem"]);
+  });
+
+  it("lê a prioridade do ClickUp pelo nome ou pelo id", () => {
+    expect(lerPrioridade({ id: "1", priority: "urgent" })).toBe("urgente");
+    expect(lerPrioridade({ priority: "HIGH" })).toBe("alta");
+    expect(lerPrioridade({ id: 3 })).toBe("normal");
+    expect(lerPrioridade({ id: "4", priority: "low" })).toBe("baixa");
+    expect(lerPrioridade(null)).toBeNull();
+    expect(lerPrioridade({ priority: "outra" })).toBeNull();
+  });
+
+  it("guarda a opção de cliente e a prioridade da tarefa", () => {
+    const t = enxugarTarefaDoAssessor(
+      {
+        id: "x",
+        name: "Relatório semanal",
+        list: { name: "📊 Relatórios" },
+        status: { status: "to do", type: "open" },
+        priority: { id: "2", priority: "high" },
+        custom_fields: [
+          {
+            id: "campo-clientes",
+            type: "drop_down",
+            value: 1,
+            type_config: {
+              options: [
+                { id: "11111111-1111-4111-8111-111111111111", orderindex: 0 },
+                { id: "22222222-2222-4222-8222-222222222222", orderindex: 1 },
+              ],
+            },
+          },
+        ],
+      },
+      "campo-clientes"
+    );
+    expect(t.clienteOpcao).toBe("22222222-2222-4222-8222-222222222222");
+    expect(t.prioridade).toBe("alta");
+    expect(enxugarTarefaDoAssessor({ id: "y", name: "Sem campos" }).clienteOpcao).toBeNull();
+  });
+});
+
+describe("dias de atraso", () => {
+  it("conta os dias do calendário de Maceió", () => {
+    expect(diasDeAtraso(venc(5), AGORA)).toBe(5);
+    expect(diasDeAtraso(venc(9), AGORA)).toBe(1);
+    expect(diasDeAtraso(venc(25, 10), AGORA)).toBe(15);
+    expect(diasDeAtraso(venc(10), AGORA)).toBe(0);
   });
 });

@@ -4938,6 +4938,212 @@ table.tabela-assessores {
   color: var(--dark-muted);
 }
 
+/* Início do assessor: tarefas atrasadas e pra hoje, que minimizam */
+.faixa-nota {
+  max-width: 68ch;
+  margin: 0 0 32px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--dark-muted);
+}
+.dobra-tarefas > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-radius: 16px;
+}
+.dobra-tarefas > summary::-webkit-details-marker {
+  display: none;
+}
+.dobra-tarefas > summary .secao-cab {
+  flex: 1;
+  justify-content: flex-start;
+  margin-bottom: 0;
+}
+.dobra-tarefas > summary::after {
+  content: "";
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--dark-2)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23ededea' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E")
+    no-repeat center / 12px;
+  transition:
+    transform 0.35s var(--ease),
+    background-color 0.2s;
+}
+.dobra-tarefas > summary:hover::after {
+  background-color: var(--dark-3);
+}
+.dobra-tarefas[open] > summary {
+  margin-bottom: 20px;
+}
+.dobra-tarefas[open] > summary::after {
+  transform: rotate(180deg);
+}
+.dobra-tarefas > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+}
+.faixa-bloco.dobra-tarefas + .faixa-bloco {
+  margin-top: 40px;
+  padding-top: 40px;
+}
+
+.lista-tarefas {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lista-tarefas-cab,
+.tarefa-linha {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 2.2fr) minmax(0, 1.2fr) 112px 128px 16px;
+  align-items: center;
+  gap: 16px;
+}
+.lista-tarefas-cab {
+  padding: 0 20px 4px;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--dark-muted);
+}
+.tarefa-linha {
+  padding: 14px 20px;
+  border-radius: 20px;
+  background: var(--dark-2);
+  color: var(--dark-ink);
+  transition:
+    background 0.2s,
+    transform 0.3s var(--ease);
+}
+.tarefa-linha:hover {
+  background: var(--dark-3);
+  transform: translateY(-2px);
+}
+.tarefa-linha > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--dark-muted);
+}
+.tarefa-nome {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.tarefa-nome b {
+  font: 500 15px/1.3 var(--fonte);
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+.tarefa-nome small,
+.tarefa-prazo small {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--dark-muted);
+}
+.tarefa-cliente {
+  min-width: 0;
+  font-size: 14px;
+  color: var(--dark-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tarefa-cliente.sem-valor {
+  color: var(--dark-muted);
+}
+.tarefa-prazo {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dark-soft);
+}
+.prio {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: var(--dark-3);
+  color: var(--dark-soft);
+}
+.prio::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.prio-urgente {
+  background: rgba(238, 76, 32, 0.18);
+  color: #ff8a66;
+}
+.prio-alta {
+  background: rgba(243, 162, 58, 0.16);
+  color: var(--amber);
+}
+.prio-normal {
+  color: var(--dark-soft);
+}
+.prio-baixa,
+.prio-sem {
+  color: var(--dark-muted);
+}
+.prio-sem::before {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .lista-tarefas-cab {
+    display: none;
+  }
+  .tarefa-linha {
+    grid-template-columns: 12px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "ponto nome icone"
+      ". cliente cliente"
+      ". prazo prio";
+    gap: 8px 12px;
+    padding: 16px 18px;
+  }
+  .tarefa-linha > .para-fazer-ponto {
+    grid-area: ponto;
+    align-self: start;
+    margin-top: 5px;
+  }
+  .tarefa-nome {
+    grid-area: nome;
+  }
+  .tarefa-linha > svg {
+    grid-area: icone;
+    align-self: start;
+  }
+  .tarefa-cliente {
+    grid-area: cliente;
+  }
+  .tarefa-prazo {
+    grid-area: prazo;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .prio {
+    grid-area: prio;
+    justify-self: end;
+  }
+}
+
 /* Assessoria do assessor: título das reuniões com os meses ao lado */
 .reunioes-cab {
   display: flex;

@@ -334,7 +334,8 @@ async function tarefasDaEquipe(equipe: string, filtros: Record<string, string>):
 type LoteDeTarefas = { tarefas: TarefaDoAssessor[]; lidasEm: string };
 
 function loteQueConta(cruas: TarefaClickUpCrua[]): LoteDeTarefas {
-  const tarefas = cruas.map(enxugarTarefaDoAssessor).filter((t) => contaComoTarefa(t.lista));
+  const campo = process.env.CLICKUP_CAMPO_CLIENTES?.trim() || null;
+  const tarefas = cruas.map((t) => enxugarTarefaDoAssessor(t, campo)).filter((t) => contaComoTarefa(t.lista));
   return { tarefas, lidasEm: new Date().toISOString() };
 }
 
@@ -343,7 +344,7 @@ const lerAbertasDoUsuario = unstable_cache(
     loteQueConta(
       await tarefasDaEquipe(equipe, { "assignees[]": String(usuario), subtasks: "true", include_closed: "false" })
     ),
-  ["clickup-tarefas-abertas-v3"],
+  ["clickup-tarefas-abertas-v4"],
   { revalidate: 600, tags: [TAG_TAREFAS] }
 );
 
@@ -361,13 +362,13 @@ async function tarefasNoIntervalo(equipe: string, usuario: number, inicio: numbe
 }
 
 // o mês de hoje (e o que vem depois dele) muda o dia todo: 10 minutos de cache
-const lerTarefasRecentes = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-recentes-v3"], {
+const lerTarefasRecentes = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-recentes-v4"], {
   revalidate: 600,
   tags: [TAG_TAREFAS],
 });
 
 // os meses que já acabaram mudam pouco (uma conclusão atrasada, um prazo corrigido): 1 hora de cache
-const lerTarefasDeMesesFechados = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-fechadas-v3"], {
+const lerTarefasDeMesesFechados = unstable_cache(tarefasNoIntervalo, ["clickup-tarefas-fechadas-v4"], {
   revalidate: 3600,
   tags: [TAG_TAREFAS],
 });

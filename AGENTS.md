@@ -34,7 +34,9 @@ Regras do Hub, além das do Coins abaixo:
 - Contas de clientes (base ativa, carteira, reuniões do mês, exigência)
   consideram só o status `ativo`: `contaNaBase()` em
   `src/lib/hub/central-clientes.ts`. Pausado é o "stand by" do ClickUp.
-- Tarefas do assessor no Início (no prazo, adiadas, sem vencimento) vêm
+- Tarefas do assessor no Início (no prazo, adiadas, atrasadas e pra hoje;
+  as duas últimas também em lista na faixa escura, com cliente pelo campo
+  Clientes, prazo e prioridade, e minimizam) vêm
   da API do ClickUp, pelas tarefas em que ele é responsável, só nas listas
   de trabalho (Otimizações, Relatórios, Gestão das Campanhas, Trackeamento &
   Integrações, ChatBot & Disparo, Designer, Check-in's e Onboarding &

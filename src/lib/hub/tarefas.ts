@@ -1,5 +1,6 @@
 import type { FaixaPontuacao, Meta } from "@/lib/trilhacoins";
 import { FUSO_MACEIO, diaEmMaceio, limitesDoMes } from "./periodo";
+import { type TarefaClickUp, opcaoDaTarefa } from "./reunioes";
 import { semAcento } from "./texto";
 
 // Tarefas do assessor no ClickUp, para o Início e para a aba Assessores da
@@ -22,6 +23,25 @@ export interface TarefaDoAssessor {
   adiada: boolean;
   /** usuários do ClickUp responsáveis pela tarefa (a leitura da equipe separa por eles) */
   responsaveis: number[];
+  /** opção do campo "Clientes" marcada na tarefa (id), quando há */
+  clienteOpcao?: string | null;
+  /** prioridade no ClickUp, quando há */
+  prioridade?: Prioridade | null;
+}
+
+export type Prioridade = "urgente" | "alta" | "normal" | "baixa";
+
+/** A ordem de mostrar: urgente primeiro. */
+export const ORDEM_DA_PRIORIDADE: Record<Prioridade, number> = { urgente: 0, alta: 1, normal: 2, baixa: 3 };
+
+/** Prioridade do ClickUp ("urgent", "high", "normal", "low", ou o id 1 a 4) em português. */
+export function lerPrioridade(p: { id?: string | number | null; priority?: string | null } | null | undefined): Prioridade | null {
+  if (!p) return null;
+  const nome = (p.priority ?? "").trim().toLowerCase();
+  const porNome: Record<string, Prioridade> = { urgent: "urgente", high: "alta", normal: "normal", low: "baixa" };
+  if (porNome[nome]) return porNome[nome];
+  const porId: Record<string, Prioridade> = { "1": "urgente", "2": "alta", "3": "normal", "4": "baixa" };
+  return porId[String(p.id ?? "")] ?? null;
 }
 
 /** A tarefa como a API do ClickUp devolve (só o que o Hub usa). */
@@ -36,6 +56,8 @@ export interface TarefaClickUpCrua {
   list?: { id?: string; name?: string } | null;
   tags?: { name?: string | null }[] | null;
   assignees?: { id?: number | string | null }[] | null;
+  priority?: { id?: string | number | null; priority?: string | null } | null;
+  custom_fields?: TarefaClickUp["custom_fields"];
 }
 
 function ms(v: string | null | undefined): number | null {
@@ -49,7 +71,7 @@ export function ehTagDeAdiada(nome: string | null | undefined): boolean {
   return /^adiad[ao]s?$/.test(semAcento(nome ?? "").trim().toLowerCase());
 }
 
-export function enxugarTarefaDoAssessor(t: TarefaClickUpCrua): TarefaDoAssessor {
+export function enxugarTarefaDoAssessor(t: TarefaClickUpCrua, campoClientes: string | null = null): TarefaDoAssessor {
   const tipo = t.status?.type ?? "";
   const concluida = tipo === "done" || tipo === "closed";
   return {
@@ -65,6 +87,8 @@ export function enxugarTarefaDoAssessor(t: TarefaClickUpCrua): TarefaDoAssessor 
       const id = Number(a?.id);
       return Number.isFinite(id) && id > 0 ? [id] : [];
     }),
+    clienteOpcao: opcaoDaTarefa({ id: t.id, name: "", url: "", status: { status: "" }, custom_fields: t.custom_fields }, campoClientes),
+    prioridade: lerPrioridade(t.priority),
   };
 }
 
@@ -112,6 +136,8 @@ export interface MetricasDeTarefas {
   vencidasAbertas: TarefaDoAssessor[];
   /** abertas sem data */
   semVencimento: TarefaDoAssessor[];
+  /** abertas que vencem hoje (dia de Maceió), da mais urgente para a menos */
+  paraHoje: TarefaDoAssessor[];
   /** todas as tarefas com prazo no período (abertas ou concluídas) e, delas, as com a tag de adiada */
   adiadas: { doPeriodo: number; adiadas: number; pct: number | null };
 }
@@ -164,6 +190,7 @@ export function medirTarefas(args: {
     .filter((t) => !t.concluida && t.vencimento === null)
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   const adiadas = doPeriodo.filter((t) => t.adiada).length;
+  const paraHoje = tarefasParaHoje(tarefas, agora);
 
   return {
     decididas: decididas.length,
@@ -171,8 +198,30 @@ export function medirTarefas(args: {
     pctNoPrazo: pct(noPrazo, decididas.length),
     vencidasAbertas,
     semVencimento,
+    paraHoje,
     adiadas: { doPeriodo: doPeriodo.length, adiadas, pct: pct(adiadas, doPeriodo.length) },
   };
+}
+
+const ordemDe = (t: TarefaDoAssessor) => (t.prioridade ? ORDEM_DA_PRIORIDADE[t.prioridade] : 4);
+
+/** As abertas que vencem no dia de hoje em Maceió (qualquer hora), da mais urgente para a menos. */
+export function tarefasParaHoje(tarefas: readonly TarefaDoAssessor[], agora: Date): TarefaDoAssessor[] {
+  const hoje = diaEmMaceio(agora.getTime());
+  return tarefas
+    .filter((t) => {
+      if (t.concluida || t.vencimento === null) return false;
+      const d = diaEmMaceio(t.vencimento);
+      return d.a === hoje.a && d.m === hoje.m && d.d === hoje.d;
+    })
+    .sort((a, b) => ordemDe(a) - ordemDe(b) || a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
+/** Quantos dias de calendário (em Maceió) se passaram do dia do vencimento até hoje. */
+export function diasDeAtraso(vencimento: number, agora: Date): number {
+  const v = diaEmMaceio(vencimento);
+  const h = diaEmMaceio(agora.getTime());
+  return Math.max(0, Math.round((Date.UTC(h.a, h.m, h.d) - Date.UTC(v.a, v.m, v.d)) / 86_400_000));
 }
 
 /** Faixa de uma meta percentual do Coins para um valor (a tabela vem de fora). */
