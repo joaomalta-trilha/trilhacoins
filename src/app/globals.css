@@ -4938,6 +4938,52 @@ table.tabela-assessores {
   color: var(--dark-muted);
 }
 
+/* Assessores (gestão): cadastro, transferir carteira, arquivar */
+.cadastro-assessores {
+  margin-top: 72px;
+}
+.cadastro-assessores .secao-cab p {
+  flex-basis: 100%;
+  max-width: 72ch;
+  margin: 0;
+  color: var(--muted);
+}
+.cadastro-assessores .secao-cab .btn svg,
+.acoes-cadastro .btn svg,
+.arquivados-cadastro .btn svg {
+  width: 16px;
+  height: 16px;
+}
+.acoes-cadastro {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tabela-cadastro td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+.arquivados-cadastro {
+  margin-top: 16px;
+}
+.arquivados-cadastro ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.arquivados-cadastro li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+dialog.dialogo.dialogo-estreito {
+  width: min(520px, calc(100vw - 32px));
+}
+
 /* Início do assessor: tarefas atrasadas e pra hoje, que minimizam */
 .faixa-nota {
   max-width: 68ch;

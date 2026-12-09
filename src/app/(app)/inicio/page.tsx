@@ -355,7 +355,53 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
             <span className="periodo-intervalo">{capitalizar(periodo.intervalo)}</span>
           </div>
           <div className="grade6">
-            <a href="#tarefas" className="card">
+            <a href="#atrasadas" className="card">
+              <div className="card-hd">
+                <Ic ponto={(tarefas?.vencidasAbertas.length ?? 0) > 0}>
+                  <CalendarX strokeWidth={1.6} />
+                </Ic>
+                <Seta />
+              </div>
+              <div className="card-t">
+                Tarefas atrasadas
+                <small>abertas com o prazo vencido, de qualquer mês</small>
+              </div>
+              <div className="card-ft">
+                {tarefas ? (
+                  <span className="num">
+                    {tarefas.vencidasAbertas.length}
+                    <small>{tarefas.vencidasAbertas.length === 1 ? "tarefa atrasada" : "tarefas atrasadas"}</small>
+                  </span>
+                ) : (
+                  <span className="em-breve-rotulo">{avisoTarefas}</span>
+                )}
+              </div>
+            </a>
+
+            <a href="#hoje" className="card">
+              <div className="card-hd">
+                <Ic ponto={(tarefas?.paraHoje.length ?? 0) > 0}>
+                  <AlarmClock strokeWidth={1.6} />
+                </Ic>
+                <Seta />
+              </div>
+              <div className="card-t">
+                Tarefas pra hoje
+                <small>abertas que vencem hoje no ClickUp</small>
+              </div>
+              <div className="card-ft">
+                {tarefas ? (
+                  <span className="num">
+                    {tarefas.paraHoje.length}
+                    <small>{tarefas.paraHoje.length === 1 ? "tarefa pra hoje" : "tarefas pra hoje"}</small>
+                  </span>
+                ) : (
+                  <span className="em-breve-rotulo">{avisoTarefas}</span>
+                )}
+              </div>
+            </a>
+
+            <a href="#atrasadas" className="card">
               <div className="card-hd">
                 <Ic ponto={(tarefas?.vencidasAbertas.length ?? 0) > 0}>
                   <CalendarCheck strokeWidth={1.6} />
@@ -420,29 +466,6 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
               </div>
             </div>
 
-            <a href="#atrasadas" className="card">
-              <div className="card-hd">
-                <Ic ponto={(tarefas?.vencidasAbertas.length ?? 0) > 0}>
-                  <CalendarX strokeWidth={1.6} />
-                </Ic>
-                <Seta />
-              </div>
-              <div className="card-t">
-                Tarefas atrasadas
-                <small>abertas com o prazo vencido, de qualquer mês</small>
-              </div>
-              <div className="card-ft">
-                {tarefas ? (
-                  <span className="num">
-                    {tarefas.vencidasAbertas.length}
-                    <small>{tarefas.vencidasAbertas.length === 1 ? "tarefa atrasada" : "tarefas atrasadas"}</small>
-                  </span>
-                ) : (
-                  <span className="em-breve-rotulo">{avisoTarefas}</span>
-                )}
-              </div>
-            </a>
-
             <div className="card">
               <div className="card-hd">
                 <Ic>
@@ -497,28 +520,31 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
               {leitura?.ok && <Barra pct={pctReunioes} />}
             </Link>
 
-            <a href="#hoje" className="card">
+            <Link href="/oportunidades" className="card">
               <div className="card-hd">
-                <Ic ponto={(tarefas?.paraHoje.length ?? 0) > 0}>
-                  <AlarmClock strokeWidth={1.6} />
+                <Ic>
+                  <TrendingUp strokeWidth={1.6} />
                 </Ic>
                 <Seta />
               </div>
               <div className="card-t">
-                Tarefas pra hoje
-                <small>abertas que vencem hoje no ClickUp</small>
+                Oportunidades de upsell · {periodo.nome}
+                <small>o cliente quer landing page ou audiovisual? registre aqui</small>
               </div>
               <div className="card-ft">
-                {tarefas ? (
+                {upsell ? (
                   <span className="num">
-                    {tarefas.paraHoje.length}
-                    <small>{tarefas.paraHoje.length === 1 ? "tarefa pra hoje" : "tarefas pra hoje"}</small>
+                    {upsell.noPeriodo}
+                    <small>
+                      {upsell.noPeriodo === 1 ? "registrada" : "registradas"}
+                      {upsell.andamento ? ` · ${upsell.andamento} em andamento` : ""}
+                    </small>
                   </span>
                 ) : (
-                  <span className="em-breve-rotulo">{avisoTarefas}</span>
+                  <span className="em-breve-rotulo">O ClickUp não respondeu agora</span>
                 )}
               </div>
-            </a>
+            </Link>
 
             {painel ? (
               <Link href="/coins" className="card">
@@ -557,32 +583,6 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
                 </div>
               </div>
             )}
-
-            <Link href="/oportunidades" className="card">
-              <div className="card-hd">
-                <Ic>
-                  <TrendingUp strokeWidth={1.6} />
-                </Ic>
-                <Seta />
-              </div>
-              <div className="card-t">
-                Oportunidades de upsell · {periodo.nome}
-                <small>o cliente quer landing page ou audiovisual? registre aqui</small>
-              </div>
-              <div className="card-ft">
-                {upsell ? (
-                  <span className="num">
-                    {upsell.noPeriodo}
-                    <small>
-                      {upsell.noPeriodo === 1 ? "registrada" : "registradas"}
-                      {upsell.andamento ? ` · ${upsell.andamento} em andamento` : ""}
-                    </small>
-                  </span>
-                ) : (
-                  <span className="em-breve-rotulo">O ClickUp não respondeu agora</span>
-                )}
-              </div>
-            </Link>
           </div>
         </section>
       </Cena>

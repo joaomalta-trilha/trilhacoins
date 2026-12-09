@@ -11,7 +11,8 @@ import {
   listarClientes,
   listarOportunidadesOcultas,
 } from "@/lib/data/hub";
-import { listarAssessoresAtivos, listarPaineisEquipe } from "@/lib/data/repo";
+import { listarAssessores, listarAssessoresAtivos, listarPaineisEquipe, listarUsuarios } from "@/lib/data/repo";
+import { NIVEIS } from "@/lib/trilhacoins";
 import { type LeituraTarefasDaEquipe, buscarOportunidades, buscarReunioes, buscarTarefasDaEquipe } from "@/lib/data/clickup";
 import { contaNaBase } from "@/lib/hub/central-clientes";
 import { OPCOES_DE_PERIODO, type Periodo, lerChavePeriodo, montarPeriodo } from "@/lib/hub/periodo";
@@ -31,6 +32,7 @@ import { AvisoMigracao, Cena, PaginaTopo } from "@/components/hub/basicos";
 import { AtualizarSozinho } from "@/components/hub/atualizar-sozinho";
 import { EsperaDoLink } from "@/components/hub/espera-do-link";
 import { type EstadoDasTarefas, SquadsDeAssessores } from "@/components/hub/tabela-assessores";
+import { type AssessorDoCadastro, CadastroAssessores } from "@/components/hub/cadastro-assessores";
 
 export const metadata = { title: "Assessores" };
 
@@ -183,6 +185,23 @@ export default async function AssessoresPage({ searchParams }: { searchParams: P
 
   const props = { grupos, reunioesOk: reunioes.ok, oportunidadesOk: oportunidades.ok };
 
+  // cadastro (criar, transferir carteira, arquivar): só a diretoria grava em assessores
+  let cadastro: AssessorDoCadastro[] | null = null;
+  if (ctx.sessao.papel === "diretoria") {
+    const [todos, usuarios] = await Promise.all([listarAssessores().catch(() => []), listarUsuarios().catch(() => [])]);
+    cadastro = todos.map((a) => {
+      const usuario = usuarios.find((u) => u.assessorId === a.id && u.ativo && !u.removidoEm);
+      return {
+        id: a.id,
+        nome: a.nome,
+        nivel: a.nivel,
+        carteira: clientes.filter((c) => c.assessorId === a.id && (c.status === "ativo" || c.status === "pausado")).length,
+        acesso: usuario ? (usuario.nome ?? usuario.email) : null,
+        ativo: a.ativo,
+      };
+    });
+  }
+
   return (
     <Cena>
       <PaginaTopo
@@ -224,6 +243,8 @@ export default async function AssessoresPage({ searchParams }: { searchParams: P
           <SquadsComTarefas {...props} promessa={tarefas} periodo={periodo} agora={agora} />
         </Suspense>
       )}
+
+      {cadastro && <CadastroAssessores assessores={cadastro} niveis={NIVEIS.map((n) => n.codigo)} />}
     </Cena>
   );
 }

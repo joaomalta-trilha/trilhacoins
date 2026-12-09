@@ -8,6 +8,8 @@ import { COOKIE_MODO, COOKIE_VER_COMO, type Modo, paginaInicial } from "@/lib/hu
 import { aplicarRespostas, statusDoCadastro, validarRespostas } from "@/lib/hub/formulario-dossie";
 import { pontosDosCriterios, validarNotasCriterios } from "@/lib/hub/exigencia";
 import { obterSessao } from "@/lib/auth/sessao";
+import { atualizarAssessor, criarAssessor } from "@/lib/data/repo";
+import { NIVEIS } from "@/lib/trilhacoins";
 import {
   TAG_OPORTUNIDADES,
   TAG_REUNIOES,
@@ -436,6 +438,85 @@ export async function atualizarGruposWhatsAppAction(): Promise<Resultado> {
     if (!(await obterSessao())) throw new Error("Sua sessão acabou. Entre no Hub de novo.");
     esquecerGruposDoWhatsApp();
     revalidatePath("/clientes/whatsapp");
+    return { ok: true };
+  } catch (e) {
+    return paraResultado(e);
+  }
+}
+
+// ---------------------------------------------------------------
+// cadastro de assessores (aba Assessores da gestão; só a diretoria)
+// ---------------------------------------------------------------
+
+async function exigirDiretoria(): Promise<void> {
+  const sessao = await obterSessao();
+  if (!sessao) throw new Error("Sua sessão acabou. Entre no Hub de novo.");
+  if (sessao.papel !== "diretoria") throw new Error("Só a diretoria mexe no cadastro de assessores.");
+}
+
+function atualizarTelasDeAssessores(): void {
+  for (const caminho of ["/assessores", "/clientes", "/assessoria", "/gestao", "/coins/equipe", "/coins/ajustes", "/gestao/usuarios"]) {
+    revalidatePath(caminho);
+  }
+}
+
+export async function criarAssessorAction(entrada: { nome: unknown; nivel: unknown; entrouEm: unknown }): Promise<Resultado> {
+  try {
+    await exigirDiretoria();
+    const nome = typeof entrada.nome === "string" ? entrada.nome.trim().replace(/\s+/g, " ") : "";
+    if (nome.length < 2 || nome.length > 80) throw new Error("Escreva o nome do assessor.");
+    const nivel = typeof entrada.nivel === "string" ? entrada.nivel : "";
+    if (!NIVEIS.some((n) => n.codigo === nivel)) throw new Error("Escolha o nível do assessor.");
+    const entrouEm = typeof entrada.entrouEm === "string" ? entrada.entrouEm : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(entrouEm) || Number.isNaN(Date.parse(entrouEm))) throw new Error("Escolha a data de entrada.");
+    await criarAssessor({ nome, nivel, entrouEm });
+    atualizarTelasDeAssessores();
+    return { ok: true };
+  } catch (e) {
+    return paraResultado(e);
+  }
+}
+
+export async function transferirCarteiraAction(de: unknown, para: unknown): Promise<Resultado> {
+  try {
+    await exigirDiretoria();
+    if (typeof de !== "string" || !RE_UUID.test(de) || typeof para !== "string" || !RE_UUID.test(para)) {
+      throw new Error("Escolha quem recebe a carteira.");
+    }
+    await hub.transferirCarteira(de, para);
+    atualizarTelasDeAssessores();
+    return { ok: true };
+  } catch (e) {
+    return paraResultado(e);
+  }
+}
+
+/**
+ * Arquiva o assessor: sai de todas as listas, o histórico do Coins fica.
+ * Com carteira, ela vai antes para `para`; sem destino, não arquiva.
+ */
+export async function arquivarAssessorAction(id: unknown, para: unknown): Promise<Resultado> {
+  try {
+    await exigirDiretoria();
+    if (typeof id !== "string" || !RE_UUID.test(id)) throw new Error("Assessor inválido.");
+    if (await hub.contarCarteira(id)) {
+      if (typeof para !== "string" || !RE_UUID.test(para)) throw new Error("Escolha quem recebe a carteira antes de arquivar.");
+      await hub.transferirCarteira(id, para);
+    }
+    await atualizarAssessor(id, { ativo: false });
+    atualizarTelasDeAssessores();
+    return { ok: true };
+  } catch (e) {
+    return paraResultado(e);
+  }
+}
+
+export async function restaurarAssessorAction(id: unknown): Promise<Resultado> {
+  try {
+    await exigirDiretoria();
+    if (typeof id !== "string" || !RE_UUID.test(id)) throw new Error("Assessor inválido.");
+    await atualizarAssessor(id, { ativo: true });
+    atualizarTelasDeAssessores();
     return { ok: true };
   } catch (e) {
     return paraResultado(e);

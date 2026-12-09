@@ -43,6 +43,10 @@ Regras do Hub, além das do Coins abaixo:
   Implantação), escolhidas pelo nome (nunca ID do ClickUp no código;
   "Check-in's" com apóstrofo, para não pegar os check-ins da gestão).
   Adiada é a tarefa com a tag "adiado". Regra em `src/lib/hub/tarefas.ts`.
+- Cadastro de assessores (fim da aba Assessores, só a diretoria): novo
+  assessor, transferir carteira (clientes ativos e pausados; o gatilho da
+  0007 registra o histórico) e arquivar (`assessores.ativo = false`, com a
+  carteira passada antes). Apagar o usuário não arquiva o assessor.
 - Aba Assessores da gestão (`/assessores`): os mesmos indicadores do Início,
   um assessor por linha, por squad (a coordenação da maioria dos clientes
   ativos; sem cliente, o vínculo do Coins), com o filtro de período. Contas

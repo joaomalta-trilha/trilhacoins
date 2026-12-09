@@ -250,6 +250,44 @@ export async function atualizarCliente(id: string, patch: PatchCliente): Promise
 }
 
 /**
+ * Passa os clientes ativos e pausados de um assessor para outro (os que
+ * saíram ficam com quem os atendeu, como histórico). O gatilho da migration
+ * 0007 fecha o vínculo antigo e abre o novo em clientes_historico_assessor.
+ * Devolve quantos clientes mudaram.
+ */
+export async function transferirCarteira(deAssessorId: string, paraAssessorId: string): Promise<number> {
+  if (deAssessorId === paraAssessorId) throw new Error("Escolha outro assessor para receber a carteira.");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("clientes")
+    .update({ assessor_id: paraAssessorId })
+    .eq("assessor_id", deAssessorId)
+    .in("status", ["ativo", "pausado"])
+    .select("id");
+  lancarSeErro(error);
+  const ids = (data ?? []).map((r) => (r as { id: string }).id);
+  await registrarLog(supabase, {
+    acao: "transferir_carteira",
+    entidade: "assessor",
+    entidadeId: deAssessorId,
+    valorNovo: { para: paraAssessorId, clientes: ids },
+  });
+  return ids.length;
+}
+
+/** Quantos clientes ativos ou pausados o assessor tem (a carteira que precisa de dono antes de arquivar). */
+export async function contarCarteira(assessorId: string): Promise<number> {
+  const supabase = await createClient();
+  const { count, error } = await supabase
+    .from("clientes")
+    .select("id", { count: "exact", head: true })
+    .eq("assessor_id", assessorId)
+    .in("status", ["ativo", "pausado"]);
+  lancarSeErro(error);
+  return count ?? 0;
+}
+
+/**
  * Grava a nota de exigência pelos sete critérios (total + notas). O log
  * guarda a nota anterior e a nova: é o histórico de revisões da carteira.
  */

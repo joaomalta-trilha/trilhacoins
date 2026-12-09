@@ -340,6 +340,20 @@ export async function listarAssessores(): Promise<AssessorRow[]> {
   return ((data ?? []) as AssessorRowDB[]).map(paraAssessor);
 }
 
+/** Novo assessor no cadastro (Coins e Hub). Só a diretoria grava (RLS da migration 0002). */
+export async function criarAssessor(entrada: { nome: string; nivel: string; entrouEm: string }): Promise<string> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("assessores")
+    .insert({ nome: entrada.nome, nivel: entrada.nivel, entrou_em: entrada.entrouEm, saldo_inicial: 0, ativo: true })
+    .select("id")
+    .single<{ id: string }>();
+  lancarSeErro(error);
+  if (!data) throw new Error("Sem permissão para criar assessor.");
+  await registrarLog(supabase, { acao: "criar_assessor", entidade: "assessor", entidadeId: data.id, valorNovo: entrada });
+  return data.id;
+}
+
 export async function obterAssessor(id: string): Promise<AssessorRow | undefined> {
   const supabase = await createClient();
   const { data, error } = await supabase.from("assessores").select("*").eq("id", id).maybeSingle();
